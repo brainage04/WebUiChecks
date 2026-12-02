@@ -13,7 +13,7 @@ export function inspectPage(options) {
   const visible = element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden';
   const ignored = element => element.closest('[data-ui-check-ignore]');
   const rect = element => element.getBoundingClientRect();
-  const textRects = (element, table) => {
+  const textRects = (element, table, trimWhitespace = false) => {
     const boxes = [];
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
@@ -21,7 +21,10 @@ export function inspectPage(options) {
       if (!node.textContent.trim() || node.parentElement.closest('svg,[data-ui-icon]') || ignored(node.parentElement) || !visible(node.parentElement)) continue;
       if (table && node.parentElement.closest('table,[role="table"]') !== table) continue;
       const range = document.createRange();
-      range.selectNodeContents(node);
+      if (trimWhitespace) {
+        range.setStart(node,node.textContent.search(/\S/));
+        range.setEnd(node,node.textContent.trimEnd().length);
+      } else range.selectNodeContents(node);
       boxes.push(...[...range.getClientRects()].filter(box => box.width && box.height));
     }
     return boxes;
@@ -74,7 +77,7 @@ export function inspectPage(options) {
       }
       if (!container || container === document.body) continue;
       const icon = rect(element);
-      for (const box of textRects(container)) {
+      for (const box of textRects(container,undefined,true)) {
         const gap = Math.hypot(Math.max(0,box.left-icon.right,icon.left-box.right),Math.max(0,box.top-icon.bottom,icon.top-box.bottom));
         if (gap < options.minimumIconGap) add('spacing', element, `Icon gap ${gap.toFixed(1)}px is below ${options.minimumIconGap}px`);
       }
@@ -133,7 +136,10 @@ export function inspectPage(options) {
         const edges = contents.filter(content => alignment(content.cell) === aligned).map(content => aligned === 'left' ? content.left : aligned === 'right' ? content.right : (content.left + content.right) / 2);
         if (edges.length > 1 && Math.max(...edges) - Math.min(...edges) > options.tolerance) add('alignment', cells[0], 'Column rendered text does not share its alignment edge');
       }
-      const necessaryWidth = Math.max(0, ...contents.map(content => content.used));
+      const necessaryWidth = Math.max(0, ...cells.map(cell => {
+        const boxes = textRects(cell);
+        return boxes.length ? Math.max(...boxes.map(box => box.right)) - Math.min(...boxes.map(box => box.left)) : 0;
+      }));
       const width = Math.min(...cells.map(cell => rect(cell).width));
       if (width >= options.minimumWasteWidth && necessaryWidth / width < 1 - options.maximumColumnWaste) add('alignment', cells[0], 'Column gives most of its width to empty space');
     }
