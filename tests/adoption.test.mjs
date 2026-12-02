@@ -53,12 +53,15 @@ test('bordered client clipping uses the rendered padding box', async () => {
     const page = await browser.newPage();
     const horizontal = 'width:9ch;border:2ch solid;overflow:hidden;white-space:nowrap;font:20px monospace';
     const cases = [
-      {style:horizontal,text:'abcdefghij',direction:'horizontally'},
-      {style:`${horizontal};transform:scale(.5);transform-origin:0 0`,text:'abcdefghij',direction:'horizontally'},
+      {style:horizontal,text:'0000000000',direction:'horizontally'},
+      {style:`${horizontal};transform:scale(.5);transform-origin:0 0`,text:'0000000000',direction:'horizontally'},
       {style:'width:100px;height:10px;border:20px solid;overflow:hidden;font:16px/20px monospace',text:'X',direction:'vertically'},
     ];
     for (const scenario of cases) {
       await page.setContent(`<div style="${scenario.style}">${scenario.text}</div>`);
+      if (scenario.direction === 'horizontally') {
+        assert.ok(await page.locator('div').evaluate(element => element.scrollWidth > element.clientWidth),'The fixture must actually overflow its client width');
+      }
       const findings = await page.evaluate(inspectPage,defaults);
       assert.ok(findings.some(finding => finding.check === 'text' && finding.message.includes(scenario.direction)),`${scenario.direction} clipped text must remain detectable inside the border: ${JSON.stringify(findings)}`);
     }
