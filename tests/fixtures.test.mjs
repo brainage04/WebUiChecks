@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {chromium} from '@playwright/test';
 import {mkdir,writeFile} from 'node:fs/promises';
-import {fixture,checks} from './fixtures.mjs';
+import {fixture,checks,edgeCases} from './fixtures.mjs';
 import {auditRoute,defaultMatrix} from '../index.mjs';
 let browser,server,baseURL;
 const results = [];
@@ -24,7 +24,7 @@ after(async () => {
   await writeFile('test-results/fixtures.json',JSON.stringify(results,null,2));
 });
 for (const check of checks) test(`${check}: bad fails and good passes across viewport, zoom and scale matrix`, async () => {
-  const expected = {matrix:'text',alignment:'alignment',shift:'shift',error:'error',spacing:'spacing',text:'text'}[check];
+  const expected = {matrix:'text',alignment:'alignment',shift:'shift',error:'error',spacing:'spacing','icon-label':'spacing',text:'text'}[check];
   let failures = 0;
   for (const geometry of defaultMatrix) {
     const context = await browser.newContext({viewport:{width:Math.round(geometry.width/geometry.zoom),height:Math.round(geometry.height/geometry.zoom)},deviceScaleFactor:geometry.deviceScaleFactor*geometry.zoom});
@@ -42,4 +42,34 @@ for (const check of checks) test(`${check}: bad fails and good passes across vie
     } finally { await context.close(); }
   }
   assert.ok(failures > 0, `${check} must reject its bad fixture`);
+});
+
+const edgeObservationMs = 120;
+const edgeRepetitions = 2;
+const edgeActionTimeoutMs = 1500;
+for (const [check, contract] of Object.entries(edgeCases)) test(`edge ${check}: isolated regression`, async () => {
+  const context = await browser.newContext({viewport:{width:defaultMatrix[0].width,height:defaultMatrix[0].height}});
+  context.setDefaultTimeout(edgeActionTimeoutMs);
+  try {
+    const page = await context.newPage();
+    for (const variant of contract.goodOnly ? ['good'] : ['bad','good']) {
+      const interactions = check === 'custom-slider'
+        ? [{selector:'#slider',action:'custom',run:async (_page, control) => control.press('ArrowRight')}]
+        : check === 'expected-disclosure'
+          ? [{selector:'summary',action:'click',expectedChanges:['#details','#following']}]
+          : undefined;
+      const result = await auditRoute(page,{baseURL,route:`/${check}/${variant}`,interactions,observationMs:edgeObservationMs,repetitions:edgeRepetitions});
+      results.push({check,variant,geometry:defaultMatrix[0],...result});
+      if (variant === 'bad') assert.ok(result.findings.some(finding => finding.check === contract.check),`${check} bad fixture escaped: ${JSON.stringify(result)}`);
+      else assert.deepEqual(result.findings,[],`${check} good fixture: ${JSON.stringify(result)}`);
+      if (check === 'nonactionable-controls') {
+        assert.equal(result.controls,1);
+        assert.equal(await page.locator('#action').getAttribute('data-clicked'),'yes');
+      }
+      if (check === 'custom-slider') {
+        assert.equal(result.controls,1);
+        assert.equal(await page.locator('#slider').getAttribute('data-changed'),'yes');
+      }
+    }
+  } finally { await context.close(); }
 });
