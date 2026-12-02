@@ -13,12 +13,13 @@ export function inspectPage(options) {
   const visible = element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden';
   const ignored = element => element.closest('[data-ui-check-ignore]');
   const rect = element => element.getBoundingClientRect();
-  const textRects = element => {
+  const textRects = (element, table) => {
     const boxes = [];
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (!node.textContent.trim() || node.parentElement.closest('svg,[data-ui-icon]') || !visible(node.parentElement)) continue;
+      if (!node.textContent.trim() || node.parentElement.closest('svg,[data-ui-icon]') || ignored(node.parentElement) || !visible(node.parentElement)) continue;
+      if (table && node.parentElement.closest('table,[role="table"]') !== table) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       boxes.push(...[...range.getClientRects()].filter(box => box.width && box.height));
@@ -37,51 +38,78 @@ export function inspectPage(options) {
         if (!lines.some(line => box.top < line.bottom && box.bottom > line.top)) lines.push(box);
       }
       if (element.tagName === 'BUTTON' && lines.length > 1) add('text', element, 'Button text wraps');
-      if (lines.length > 1 && !element.children.length) {
-        const text = element.firstChild;
-        const words = [...element.textContent.matchAll(/\S+/g)];
-        if (text?.nodeType === Node.TEXT_NODE && words.length > 1) {
-          const last = words.at(-1);
-          const range = document.createRange();
-          range.setStart(text, last.index);
-          range.setEnd(text, last.index + last[0].length);
-          if (Math.abs(range.getBoundingClientRect().top - Math.max(...boxes.map(box => box.top))) <= options.tolerance) {
-            const previous = words.at(-2);
-            range.setStart(text, previous.index);
-            range.setEnd(text, previous.index + previous[0].length);
-            if (range.getBoundingClientRect().top < Math.max(...boxes.map(box => box.top)) - options.tolerance) add('text', element, 'Last line contains a single orphan word');
-          }
+      if (lines.length > 1) {
+        const nodes = [];
+        let text = '';
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          if (!visible(node.parentElement) || ignored(node.parentElement) || node.parentElement.closest('svg,[data-ui-icon]')) continue;
+          nodes.push({node, start: text.length, end: text.length + node.textContent.length});
+          text += node.textContent;
+        }
+        const words = [...text.matchAll(/\S+/g)].slice(-2);
+        if (words.length === 2) {
+          const wordBoxes = words.map(word => {
+            const start = nodes.find(part => part.end > word.index);
+            const endOffset = word.index + word[0].length;
+            const end = nodes.find(part => part.end >= endOffset);
+            const range = document.createRange();
+            range.setStart(start.node, word.index - start.start);
+            range.setEnd(end.node, endOffset - end.start);
+            return [...range.getClientRects()].filter(box => box.width && box.height);
+          });
+          const lastTop = Math.max(...boxes.map(box => box.top));
+          if (wordBoxes[1].some(box => Math.abs(box.top - lastTop) <= options.tolerance) && wordBoxes[0].length && wordBoxes[0].every(box => box.top < lastTop - options.tolerance)) add('text', element, 'Last line contains a single orphan word');
         }
       }
     }
     if (element.matches('svg,[data-ui-icon]')) {
-      const parent = element.parentElement;
-      for (const node of parent.childNodes) {
-        if (node === element || !node.textContent.trim()) continue;
-        let boxes;
-        if (node.nodeType === Node.TEXT_NODE) {
-          const range = document.createRange();
-          range.setStart(node,node.textContent.search(/\S/));
-          range.setEnd(node,node.textContent.trimEnd().length);
-          boxes = [...range.getClientRects()];
-        } else if (node.nodeType === Node.ELEMENT_NODE) boxes = textRects(node);
-        else continue;
-        const icon = rect(element);
-        for (const box of boxes) {
-          const gap = Math.hypot(Math.max(0,box.left-icon.right,icon.left-box.right),Math.max(0,box.top-icon.bottom,icon.top-box.bottom));
-          if (gap < options.minimumIconGap) add('spacing', element, `Icon gap ${gap.toFixed(1)}px is below ${options.minimumIconGap}px`);
-        }
+      let container = element.parentElement;
+      while (container && container !== document.body) {
+        const display = getComputedStyle(container).display;
+        const inlineChildren = [...container.children].every(child => getComputedStyle(child).display.startsWith('inline'));
+        if ((container === element.parentElement || container.matches('button,a,label,[role="button"]') || display.startsWith('inline') || ['flex','grid'].includes(display) || inlineChildren) && textRects(container).length) break;
+        container = container.parentElement;
+      }
+      if (!container || container === document.body) continue;
+      const icon = rect(element);
+      for (const box of textRects(container)) {
+        const gap = Math.hypot(Math.max(0,box.left-icon.right,icon.left-box.right),Math.max(0,box.top-icon.bottom,icon.top-box.bottom));
+        if (gap < options.minimumIconGap) add('spacing', element, `Icon gap ${gap.toFixed(1)}px is below ${options.minimumIconGap}px`);
       }
     }
   }
   if (document.documentElement.scrollWidth > innerWidth + options.tolerance) add('text', document.documentElement, 'Page overflows viewport');
   for (const table of document.querySelectorAll('table,[role="table"]')) {
     if (!visible(table) || ignored(table)) continue;
-    const rows = [...table.querySelectorAll('tr,[role="row"]')];
+    const tableSelector = 'table,[role="table"]';
+    const rowSelector = 'tr,[role="row"]';
+    const rows = [...table.querySelectorAll(rowSelector)].filter(row => row.closest(tableSelector) === table);
     const columns = new Map();
-    for (const row of rows) [...row.querySelectorAll('th,td,[role="cell"],[role="columnheader"]')].forEach((cell, index) => {
-      if (!visible(cell) || ignored(cell) || cell.colSpan > 1 || !cell.textContent.trim()) return;
-      const list = columns.get(index) ?? []; list.push(cell); columns.set(index, list);
+    const occupied = [];
+    rows.forEach((row, rowIndex) => {
+      const cells = [...row.querySelectorAll('th,td,[role="cell"],[role="columnheader"],[role="rowheader"]')].filter(cell => cell.closest(rowSelector) === row && cell.closest(tableSelector) === table);
+      let column = 0;
+      for (const cell of cells) {
+        const columnSpan = Math.max(1, cell.colSpan || Number(cell.getAttribute('aria-colspan')) || 1);
+        const remainingGroupRows = cell.rowSpan === 0 ? rows.slice(rowIndex).filter(candidate => candidate.parentElement === row.parentElement).length : 1;
+        const rowSpan = cell.rowSpan === 0 ? remainingGroupRows : Math.max(1, cell.rowSpan || Number(cell.getAttribute('aria-rowspan')) || 1);
+        const declaredColumn = Number(cell.getAttribute('aria-colindex'));
+        if (declaredColumn > 0) column = declaredColumn - 1;
+        while (Array.from({length: columnSpan}, (_, offset) => occupied[rowIndex]?.has(column + offset)).some(Boolean)) column++;
+        for (let offset = 0; offset < rowSpan && rowIndex + offset < rows.length && rows[rowIndex + offset].parentElement === row.parentElement; offset++) {
+          const slots = occupied[rowIndex + offset] ?? new Set();
+          for (let index = 0; index < columnSpan; index++) slots.add(column + index);
+          occupied[rowIndex + offset] = slots;
+        }
+        if (columnSpan === 1 && visible(cell) && !ignored(cell) && cell.textContent.trim()) {
+          const list = columns.get(column) ?? [];
+          list.push(cell);
+          columns.set(column, list);
+        }
+        column += columnSpan;
+      }
     });
     for (const cells of columns.values()) {
       const alignment = cell => {
@@ -95,11 +123,19 @@ export function inspectPage(options) {
       const numeric = dataCells.length && dataCells.every(cell => /^[\s\d.,%+\-−$£€]+$/.test(cell.textContent));
       const expected = declared ?? (numeric ? 'right' : undefined);
       if (expected && cells.some(cell => alignment(cell) !== expected)) add('alignment', cells[0], `Column must align ${expected}`);
-      for (const cell of cells) {
-        const boxes = textRects(cell);
-        const used = boxes.length ? Math.max(...boxes.map(box => box.right)) - Math.min(...boxes.map(box => box.left)) : 0;
-        if (rect(cell).width >= options.minimumWasteWidth && used / rect(cell).width < 1 - options.maximumColumnWaste) add('alignment', cell, 'Column gives most of its width to empty space');
+      const contents = cells.map(cell => {
+        const boxes = textRects(cell, table);
+        const left = boxes.length ? Math.min(...boxes.map(box => box.left)) : 0;
+        const right = boxes.length ? Math.max(...boxes.map(box => box.right)) : 0;
+        return {cell, boxes, left, right, used: right - left};
+      }).filter(content => content.boxes.length);
+      for (const aligned of ['left','right','center']) {
+        const edges = contents.filter(content => alignment(content.cell) === aligned).map(content => aligned === 'left' ? content.left : aligned === 'right' ? content.right : (content.left + content.right) / 2);
+        if (edges.length > 1 && Math.max(...edges) - Math.min(...edges) > options.tolerance) add('alignment', cells[0], 'Column rendered text does not share its alignment edge');
       }
+      const necessaryWidth = Math.max(0, ...contents.map(content => content.used));
+      const width = Math.min(...cells.map(cell => rect(cell).width));
+      if (width >= options.minimumWasteWidth && necessaryWidth / width < 1 - options.maximumColumnWaste) add('alignment', cells[0], 'Column gives most of its width to empty space');
     }
     const parent = table.parentElement;
     const inset = rect(table).left - rect(parent).left - parseFloat(getComputedStyle(parent).paddingLeft || 0);
@@ -117,7 +153,18 @@ export function inspectPage(options) {
     const style = getComputedStyle(component);
     const heading = component.querySelector('h1,h2,h3,h4,legend');
     const spacing = ['paddingTop','paddingRight','paddingBottom','paddingLeft'].map(property => parseFloat(style[property]));
-    if (heading) spacing.push(rect(heading).top - rect(component).top, rect(heading).left - rect(component).left);
+    if (heading) {
+      spacing.push(rect(heading).top - rect(component).top, rect(heading).left - rect(component).left);
+      let following = heading;
+      let content;
+      while (following && following !== component && !content) {
+        for (let sibling = following.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+          if (visible(sibling) && !ignored(sibling)) { content = sibling; break; }
+        }
+        following = following.parentElement;
+      }
+      if (content) spacing.push(rect(content).top - rect(heading).bottom);
+    }
     const baseline = groups.get(key);
     if (baseline && (baseline.length !== spacing.length || baseline.some((value,index) => Math.abs(value - spacing[index]) > options.tolerance))) add('spacing', component, 'Like components have inconsistent padding or title spacing');
     else groups.set(key, spacing);
@@ -125,7 +172,7 @@ export function inspectPage(options) {
   return findings;
 }
 
-export function startObservation({selector, options, reportBinding}) {
+export function startObservation({selector, options, reportBinding, expectedChanges = []}) {
   const control = document.querySelector(selector);
   if (!control) throw new Error(`Control not found: ${selector}`);
   const baseline = new Map();
@@ -136,29 +183,44 @@ export function startObservation({selector, options, reportBinding}) {
     if (reportBinding) pending.push(window[reportBinding](finding));
   };
   const visible = element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden';
+  const ignored = element => element.closest('[data-ui-check-ignore]');
+  const expected = element => expectedChanges.some(selector => element.matches(selector));
   const box = element => { const r = element.getBoundingClientRect(); return [r.x + scrollX,r.y + scrollY,r.width,r.height]; };
+  const path = element => {
+    if (element.id) return {id: element.id};
+    const parts = [];
+    for (let current = element; current && current !== document.documentElement; current = current.parentElement) parts.unshift(`${current.tagName.toLowerCase()}:nth-child(${[...current.parentElement.children].indexOf(current) + 1})`);
+    return {selector: `html>${parts.join('>')}`};
+  };
   for (const element of document.body.querySelectorAll('*')) {
-    if (visible(element) && element !== control && !control.contains(element) && !element.closest('[data-ui-check-ignore]')) baseline.set(element, box(element));
+    if (visible(element) && (element === control || !control.contains(element)) && !ignored(element) && !expected(element)) baseline.set(element, {bounds: box(element), path: path(element)});
   }
   const errorState = element => `${element.textContent}|${element.getAttribute('aria-invalid')}`;
-  const initialErrors = new Map([...document.querySelectorAll(options.errorSelector)].filter(visible).map(element => [element,errorState(element)]));
+  const initialErrors = new Map([...document.querySelectorAll(options.errorSelector)].filter(element => visible(element) && !ignored(element)).map(element => [element,errorState(element)]));
   let active = true;
-  const seen = new Set();
+  const shifted = new Set();
+  const reportedErrors = new Map();
   const sample = () => {
     for (const [element, before] of baseline) {
-      if (seen.has(element)) continue;
-      if (!element.isConnected || !visible(element) || box(element).some((value,index) => Math.abs(value - before[index]) > options.tolerance)) {
-        report({check:'shift', selector: element.id ? `#${element.id}` : element.tagName.toLowerCase(), message:`Layout changes while interacting with ${selector}`}); seen.add(element);
+      if (shifted.has(element)) continue;
+      const current = element.isConnected ? element : before.path.id ? document.getElementById(before.path.id) : document.querySelector(before.path.selector);
+      if (current && (ignored(current) || expected(current))) continue;
+      const bounds = current?.getBoundingClientRect();
+      const moved = bounds && (Math.abs(bounds.x + scrollX - before.bounds[0]) > options.tolerance || Math.abs(bounds.y + scrollY - before.bounds[1]) > options.tolerance || Math.abs(bounds.width - before.bounds[2]) > options.tolerance || Math.abs(bounds.height - before.bounds[3]) > options.tolerance);
+      if (!current || !visible(current) || moved) {
+        report({check:'shift', selector: element.id ? `#${element.id}` : element.tagName.toLowerCase(), message:`Layout changes while interacting with ${selector}`}); shifted.add(element);
       }
     }
-    const source = control.getBoundingClientRect();
+    const sourceControl = control.isConnected ? control : control.id ? document.getElementById(control.id) : document.querySelector(selector);
+    const source = (sourceControl ?? control).getBoundingClientRect();
     for (const error of document.querySelectorAll(options.errorSelector)) {
-      if (!visible(error) || initialErrors.get(error) === errorState(error) || seen.has(error)) continue;
+      const state = errorState(error);
+      if (!visible(error) || ignored(error) || initialErrors.get(error) === state || reportedErrors.get(error) === state) continue;
       const target = error.getBoundingClientRect();
       const inView = target.top >= 0 && target.bottom <= innerHeight && target.left >= 0 && target.right <= innerWidth;
       const distance = Math.hypot(Math.max(0, source.left-target.right,target.left-source.right), Math.max(0,source.top-target.bottom,target.top-source.bottom));
       if (!inView && distance > options.errorDistance) {
-        report({check:'error',selector, message:`Error appears ${distance.toFixed(1)}px from its control outside the viewport`}); seen.add(error);
+        report({check:'error',selector, message:`Error appears ${distance.toFixed(1)}px from its control outside the viewport`}); reportedErrors.set(error, state);
       }
     }
     if (active) requestAnimationFrame(sample);

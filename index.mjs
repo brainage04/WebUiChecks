@@ -15,16 +15,30 @@ export const defaultMatrix = Object.freeze([
 ]);
 const controlSelector = 'button,input:not([type="hidden"]),select,textarea,a[href],summary,[role="button"],[contenteditable="true"]';
 const observations = new WeakMap();
+export const timeoutPolicy = Object.freeze({baseMs:30_000, actionMs:5_000, perControlOverheadMs:1_000, maximumMs:600_000});
 
-export async function auditRoute(page, {baseURL, route, interactions, setup, ...overrides}) {
+export async function auditRoute(page, config) {
+  const result = {findings:[],resets:[],excluded:[],controls:0};
+  try { return await runAudit(page,config,result); }
+  catch (error) {
+    const failure = error instanceof Error ? error : new Error(String(error));
+    if (!page.isClosed()) {
+      try { await page.evaluate(() => window.__uiCheckObservation?.stop()); }
+      catch (stopError) { result.observationError = stopError.stack ?? String(stopError); }
+    }
+    failure.uiCheckResult = result;
+    throw failure;
+  }
+}
+
+async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered, ...overrides}, result) {
   const options = Object.fromEntries(Object.entries(defaults).map(([key,value]) => [key,overrides[key] ?? value]));
   for (const key of ['tolerance','errorDistance','minimumIconGap','minimumWasteWidth','tableInset','observationMs']) {
     if (!Number.isFinite(options[key]) || options[key] < 0) throw new Error(`${key} must be a nonnegative finite number`);
   }
   if (!Number.isInteger(options.repetitions) || options.repetitions < 1) throw new Error('repetitions must be a positive integer');
   if (!(options.maximumColumnWaste >= 0 && options.maximumColumnWaste < 1)) throw new Error('maximumColumnWaste must be in [0, 1)');
-  const findings = [];
-  const resets = [];
+  const {findings,resets,excluded} = result;
   if (!observations.has(page)) await page.exposeFunction('__webUiCheckReport',finding => observations.get(page)?.push(finding));
   observations.set(page,findings);
   const load = async () => {
@@ -37,21 +51,32 @@ export async function auditRoute(page, {baseURL, route, interactions, setup, ...
     if (await page.locator(plan.selector).count() !== 1) throw new Error(`Interaction must match exactly one control: ${plan.selector}`);
   }
   findings.push(...await page.evaluate(inspectPage,options));
-  const discovered = await page.locator(controlSelector).evaluateAll((elements, overrides) => elements.map((element,index) => ({
-    index, tag:element.tagName,type:element.type, disabled:element.disabled,
-    editable:element.isContentEditable,
+  const selectors = [controlSelector,...(interactions ?? []).map(plan => plan.selector)].join(',');
+  const discovered = await page.locator(selectors).evaluateAll((elements, overrides) => elements.map((element,index) => ({
+    index, tag:element.tagName,type:element.type, editable:element.isContentEditable,
     overrideIndex:overrides.findIndex(selector => element.matches(selector)),
-    ignored:!!element.closest('[data-ui-check-ignore]'), visible:!!element.getClientRects().length,
+    ignored:!!element.closest('[data-ui-check-ignore]'),
   })), (interactions ?? []).map(plan => plan.selector));
   const inputValues = {number:'1',date:'2026-01-01',time:'12:00',month:'2026-01',week:'2026-W01','datetime-local':'2026-01-01T12:00',email:'ui@example.invalid',url:'https://example.invalid'};
-  const plans = discovered.filter(item => item.visible && !item.disabled && !item.ignored).map(item => ({
-    index:item.index,
-    action:item.tag === 'SELECT' ? 'select' : item.type === 'range' ? 'adjust' : item.type === 'color' ? 'custom' : item.editable || ['TEXTAREA','INPUT'].includes(item.tag) && !['button','submit','checkbox','radio','file','reset','image'].includes(item.type) ? 'fill' : 'click',
-    value:inputValues[item.type],
-    ...(interactions ?? [])[item.overrideIndex],
-  }));
+  const plans = [];
+  for (const item of discovered) {
+    const plan = {
+      index:item.index,
+      action:item.tag === 'SELECT' ? 'select' : item.type === 'range' ? 'adjust' : item.type === 'color' ? 'custom' : item.editable || ['TEXTAREA','INPUT'].includes(item.tag) && !['button','submit','checkbox','radio','file','reset','image'].includes(item.type) ? 'fill' : 'click',
+      value:inputValues[item.type],
+      ...(interactions ?? [])[item.overrideIndex],
+    };
+    const locator = plan.selector ? page.locator(plan.selector) : page.locator(selectors).nth(plan.index);
+    const reason = item.ignored ? 'Explicitly ignored subtree' : !await locator.isVisible() ? 'Not visible' : !await locator.isEnabled() ? 'Not enabled' : ['fill','select'].includes(plan.action) && !await locator.isEditable() ? 'Not editable' : undefined;
+    if (reason) {
+      if (item.overrideIndex !== -1) throw new Error(`Explicit interaction cannot run: ${plan.selector}: ${reason}`);
+      excluded.push({control:plan.index,reason});
+    } else plans.push(plan);
+  }
+  result.controls = plans.length;
+  await onDiscovered?.(plans.length);
   for (const plan of plans) {
-    const locator = plan.selector ? page.locator(plan.selector) : page.locator(controlSelector).nth(plan.index);
+    const locator = plan.selector ? page.locator(plan.selector) : page.locator(selectors).nth(plan.index);
     const marker = 'data-ui-check-active';
     const selector = `[${marker}]`;
     const prepare = async () => {
@@ -60,7 +85,7 @@ export async function auditRoute(page, {baseURL, route, interactions, setup, ...
       if (await locator.getAttribute('type') === 'file' && !plan.value) throw new Error('File input requires an explicit interaction with a fixture path');
       await locator.scrollIntoViewIfNeeded();
       await locator.evaluate((element,attribute) => element.setAttribute(attribute,''),marker);
-      await page.evaluate(startObservation,{selector,options,reportBinding:'__webUiCheckReport'});
+      await page.evaluate(startObservation,{selector,options,expectedChanges:plan.expectedChanges ?? [],reportBinding:'__webUiCheckReport'});
     };
     await prepare();
     for (let repetition = 0; repetition < options.repetitions; repetition++) {
@@ -88,34 +113,48 @@ export async function auditRoute(page, {baseURL, route, interactions, setup, ...
     }
     await page.evaluate(() => window.__uiCheckObservation?.stop());
   }
-  return {findings, resets, controls:plans.length};
+  return result;
 }
 
 export function defineUiChecks(config) {
   if (!config?.baseURL || !Array.isArray(config.routes) || !config.routes.length) throw new Error('baseURL and a nonempty routes list are required');
-  for (const geometry of config.matrix ?? defaultMatrix) {
+  const matrix = config.matrix ?? defaultMatrix;
+  if (!Array.isArray(matrix) || !matrix.length) throw new Error('matrix must be a nonempty array');
+  for (const geometry of matrix) {
+    if (!geometry || ![geometry.width,geometry.height,geometry.zoom,geometry.deviceScaleFactor].every(value => Number.isFinite(value) && value > 0)) throw new Error('Matrix values must be positive finite numbers');
+  }
+  if (config.timeoutMs !== undefined && (!Number.isFinite(config.timeoutMs) || config.timeoutMs <= 0)) throw new Error('timeoutMs must be positive and finite');
+  for (const geometry of matrix) {
     const {width,height,zoom,deviceScaleFactor} = geometry;
-    if (![width,height,zoom,deviceScaleFactor].every(value => Number.isFinite(value) && value > 0)) throw new Error('Matrix values must be positive finite numbers');
     for (const route of config.routes) test(`ui ${route} ${width}x${height} zoom=${zoom} scale=${deviceScaleFactor}`, async ({playwright},testInfo) => {
-      const browser = await playwright.chromium.launch({headless:true, executablePath:config.executablePath});
-      const context = await browser.newContext({...config.contextOptions,viewport:{width:Math.round(width/zoom),height:Math.round(height/zoom)},deviceScaleFactor:deviceScaleFactor*zoom});
-      const page = await context.newPage();
+      testInfo.setTimeout(config.timeoutMs ?? Math.max(testInfo.timeout,timeoutPolicy.baseMs));
       const outputDir = join(config.outputDir ?? testInfo.outputPath('ui-checks'), `${testInfo.testId.replace(/[^a-z0-9_-]/gi,'_')}-${testInfo.retry}`);
       await mkdir(outputDir,{recursive:true});
-      let result;
+      let browser, page, result, failure;
       try {
-        result = await auditRoute(page,{...config,route,interactions:config.interactions?.[route]});
+        browser = await playwright.chromium.launch({headless:true, executablePath:config.executablePath});
+        const context = await browser.newContext({...config.contextOptions,viewport:{width:Math.round(width/zoom),height:Math.round(height/zoom)},deviceScaleFactor:deviceScaleFactor*zoom});
+        context.setDefaultTimeout(timeoutPolicy.actionMs);
+        page = await context.newPage();
+        result = await auditRoute(page,{
+          ...config,route,interactions:config.interactions?.[route],
+          onDiscovered: count => testInfo.setTimeout(config.timeoutMs ?? Math.min(timeoutPolicy.maximumMs,Math.max(testInfo.timeout,timeoutPolicy.baseMs + count * (timeoutPolicy.perControlOverheadMs + (config.repetitions ?? defaults.repetitions) * (config.observationMs ?? defaults.observationMs))))),
+        });
         expect(result.findings,JSON.stringify(result,null,2)).toEqual([]);
       } catch (error) {
-        result = {...result,error: error.stack ?? String(error)};
-        throw error;
+        failure = error;
+        result = {...(error.uiCheckResult ?? result),error:error.stack ?? String(error)};
       } finally {
         try {
-          await page.screenshot({path:join(outputDir,'page.png'),fullPage:true});
+          if (page && !page.isClosed()) {
+            try { await page.screenshot({path:join(outputDir,'page.png'),fullPage:true}); }
+            catch (error) { result = {...result,screenshotError:error.stack ?? String(error)}; failure ??= error; }
+          }
           await writeFile(join(outputDir,'result.json'),JSON.stringify({route,geometry,...result},null,2));
           await testInfo.attach('ui-checks',{path:join(outputDir,'result.json'),contentType:'application/json'});
-        } finally { await browser.close(); }
+        } finally { await browser?.close(); }
       }
+      if (failure) throw failure;
     });
   }
 }

@@ -35,10 +35,10 @@ Run the same command in CI after starting the test server. Preserve `test-result
 
 | Complaint | Check | Configuration |
 | --- | --- | --- |
-| Layout jumps | Animation-frame bounding boxes around repeated control actions, including transient loading states | `tolerance`, `repetitions`, `observationMs` |
+| Layout jumps | Animation-frame bounding boxes around repeated control actions, including the triggering control's outer bounds and transient loading states | `tolerance`, `repetitions`, `observationMs`, interaction `expectedChanges` |
 | Remote errors | Newly visible errors must be within `errorDistance` CSS pixels of the triggering control or fully in the viewport | `errorSelector`, `errorDistance` |
-| Alignment and wasted width | Table columns must share computed alignment. Numeric columns align right unless `data-ui-align` declares an alternative. List items share edges. Excessive unused cell width and table inset fail | `maximumColumnWaste`, `minimumWasteWidth`, `tableInset` |
-| Spacing | Like component groups must share padding and title offsets. Inline icons must have space from adjacent text nodes | `componentSelector`, `minimumIconGap` |
+| Alignment and wasted width | Table columns share rendered alignment edges and normalized CSS alignment. Numeric columns align right unless `data-ui-align` declares an alternative. Logical columns respect spans. List items share edges. Excessive unused column width and table inset fail | `maximumColumnWaste`, `minimumWasteWidth`, `tableInset` |
+| Spacing | Like component groups share padding, title offsets and title-to-content gaps. Icons have space from adjacent labels, including wrapped icons and labels | `componentSelector`, `minimumIconGap` |
 | Text | Horizontal overflow, clipped vertical content, multiline buttons and single-word final lines fail | `tolerance` |
 | Reflow | All checks run in eight desktop/phone, zoom and density combinations | `matrix` |
 
@@ -48,7 +48,7 @@ Defaults live in `audit.mjs` and `index.mjs`. The default matrix combines deskto
 
 Use a disposable app instance with synthetic data. Automatic actions can submit forms, delete records, follow links or trigger downloads. Never point this at production or real user content.
 
-The kit discovers initially visible enabled buttons, inputs, selects, textareas, links, summaries, ARIA buttons and contenteditable regions. Each control starts from a fresh visit to the route. Every discovered control is exercised repeatedly. `interactions` overrides specific discovered controls without replacing the rest:
+The kit discovers visible enabled buttons, editable inputs, selects, textareas, links, summaries, ARIA buttons and contenteditable regions. It uses Playwright's visibility, enabled and editable APIs to exclude inapplicable automatic actions. JSON records those exclusions. Each control starts from a fresh visit to the route and runs repeatedly. `interactions` overrides matching automatic controls and adds explicitly selected custom controls:
 
 ```js
 interactions: {
@@ -67,10 +67,16 @@ Custom scenarios must use real page controls. `setup: async (page, route) => { .
 
 Mark repeated components with `data-ui-component="card"`. The same name establishes the spacing group. `errorSelector` must include the app's errors when it does not use alert/invalid semantics or `.error`. A newly visible error or changed error text is checked. A distant error is accepted when fully visible, as required by the proximity-or-viewport contract. Numeric columns default to right alignment, including their headers. A cell's `data-ui-align` declares an intentional column alignment. Wasted-width and orphan-word rules are heuristics. Configure thresholds to the app's design contract rather than silently accepting findings.
 
-An element subtree with `data-ui-check-ignore` is excluded. Use this only for a documented intentional exception, such as an animated media surface, never to hide a failing control. Intentional disclosure shifts also need an explicit app contract. Navigation and replaced controls restart from the source route for the next repetition, recorded in `resets`. Audit destination routes separately. Shadow DOM and cross-origin frames need app-owned scenarios.
+An element subtree with `data-ui-check-ignore` is excluded. Use this only for a documented intentional exception, such as an animated media surface, never to hide a failing control. For intentional disclosure, set `expectedChanges: ['#details', '#following']` on its interaction. Only those directly matching elements lose geometry checks. Other anchors, control actions and static audits remain active. Navigation and replaced controls restart from the source route for the next repetition, recorded in `resets`. Identical DOM replacement does not fail solely because node identity changes. Audit destination routes separately. Shadow DOM and cross-origin frames need app-owned scenarios.
+
+## Timeouts and reports
+
+Generated tests start with at least 30 seconds. After discovery, the timeout adds 1 second of overhead plus all configured observation waits per control, up to 10 minutes. Set `timeoutMs` for an explicit app budget. Automatic actions have a 5-second Playwright timeout. The named policy lives in `index.mjs`.
+
+Each generated test writes `result.json` even when an action, context setup or screenshot fails. Action failures retain partial findings. Screenshot failures have a separate `screenshotError` field. A successful capture writes `page.png`. Browser cleanup covers context and setup failures.
 
 ## Fixture evidence
 
-`npm test` serves six independent bad/good page pairs from `tests/fixtures.mjs` and checks each pair across the full matrix. Each bad page must produce its expected finding, and each good page must have no findings. The responsive bad page fails only where its fixed width exceeds the available CSS viewport. `test-results/fixtures.json` records every finding and geometry.
+`npm test` serves seven independent bad/good page pairs from `tests/fixtures.mjs` across the full matrix, covering the six complaint categories with a separate icon-label pair. Each bad page must produce its expected finding, and each good page must have no findings. The responsive bad page fails only where its fixed width exceeds the available CSS viewport. Thirteen isolated regression fixtures cover ordinary app structures. Public Playwright consumer tests cover configuration, larger forms, failure reports and browser cleanup. `test-results/fixtures.json` records every fixture finding and geometry. `test-results/consumers` contains the public runner logs, JSON and captures.
 
 Source: `audit.mjs` implements geometry/error/static checks. `index.mjs` implements discovery, repeated actions, matrix registration and artifacts. `tests/fixtures.test.mjs` defines the acceptance assertions.
