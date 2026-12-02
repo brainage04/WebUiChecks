@@ -36,9 +36,15 @@ export function inspectPage(options) {
     const overflowY = element.scrollHeight > element.clientHeight + options.tolerance && element.clientHeight && ['hidden', 'clip'].includes(style.overflowY);
     if (overflowX || overflowY) {
       const bounds = rect(element);
+      const scaleX = element.offsetWidth ? bounds.width / element.offsetWidth : 1;
+      const scaleY = element.offsetHeight ? bounds.height / element.offsetHeight : 1;
+      const left = bounds.left + element.clientLeft * scaleX;
+      const top = bounds.top + element.clientTop * scaleY;
+      const right = left + element.clientWidth * scaleX;
+      const bottom = top + element.clientHeight * scaleY;
       const boxes = textRects(element);
-      if (overflowX && boxes.some(box => box.left < bounds.left - options.tolerance || box.right > bounds.right + options.tolerance)) add('text', element, 'Content overflows or is horizontally clipped');
-      if (overflowY && boxes.some(box => box.top < bounds.top - options.tolerance || box.bottom > bounds.bottom + options.tolerance)) add('text', element, 'Content is vertically clipped');
+      if (overflowX && boxes.some(box => box.left < left - options.tolerance || box.right > right + options.tolerance)) add('text', element, 'Content overflows or is horizontally clipped');
+      if (overflowY && boxes.some(box => box.top < top - options.tolerance || box.bottom > bottom + options.tolerance)) add('text', element, 'Content is vertically clipped');
     }
     if (['BUTTON', 'P', 'LABEL', 'H1', 'H2', 'H3'].includes(element.tagName) && element.textContent.trim()) {
       const boxes = textRects(element);
