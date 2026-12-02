@@ -32,8 +32,14 @@ export function inspectPage(options) {
   for (const element of document.body.querySelectorAll('*')) {
     if (!visible(element) || ignored(element)) continue;
     const style = getComputedStyle(element);
-    if (element.scrollWidth > element.clientWidth + options.tolerance && element.clientWidth && !['auto', 'scroll'].includes(style.overflowX)) add('text', element, 'Content overflows or is horizontally clipped');
-    if (element.scrollHeight > element.clientHeight + options.tolerance && element.clientHeight && ['hidden', 'clip'].includes(style.overflowY)) add('text', element, 'Content is vertically clipped');
+    const overflowX = element.scrollWidth > element.clientWidth + options.tolerance && element.clientWidth && !['auto', 'scroll'].includes(style.overflowX);
+    const overflowY = element.scrollHeight > element.clientHeight + options.tolerance && element.clientHeight && ['hidden', 'clip'].includes(style.overflowY);
+    if (overflowX || overflowY) {
+      const bounds = rect(element);
+      const boxes = textRects(element);
+      if (overflowX && boxes.some(box => box.left < bounds.left - options.tolerance || box.right > bounds.right + options.tolerance)) add('text', element, 'Content overflows or is horizontally clipped');
+      if (overflowY && boxes.some(box => box.top < bounds.top - options.tolerance || box.bottom > bounds.bottom + options.tolerance)) add('text', element, 'Content is vertically clipped');
+    }
     if (['BUTTON', 'P', 'LABEL', 'H1', 'H2', 'H3'].includes(element.tagName) && element.textContent.trim()) {
       const boxes = textRects(element);
       const lines = [];
@@ -206,7 +212,9 @@ export function startObservation({selector, options, reportBinding, expectedChan
   let active = true;
   const shifted = new Set();
   const reportedErrors = new Map();
+  const sourceURL = location.href;
   const sample = () => {
+    if (location.href !== sourceURL) { active = false; return; }
     for (const [element, before] of baseline) {
       if (shifted.has(element)) continue;
       const current = element.isConnected ? element : before.path.id ? document.getElementById(before.path.id) : document.querySelector(before.path.selector);
