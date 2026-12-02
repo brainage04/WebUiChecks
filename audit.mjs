@@ -196,10 +196,6 @@ export function startObservation({selector, options, reportBinding, expectedChan
   const baseline = new Map();
   const findings = [];
   const pending = [];
-  const report = finding => {
-    findings.push(finding);
-    if (reportBinding) pending.push(window[reportBinding](finding));
-  };
   const visible = element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden';
   const ignored = element => element.closest('[data-ui-check-ignore]');
   const expected = element => expectedChanges.some(selector => element.matches(selector));
@@ -209,6 +205,15 @@ export function startObservation({selector, options, reportBinding, expectedChan
     const parts = [];
     for (let current = element; current && current !== document.documentElement; current = current.parentElement) parts.unshift(`${current.tagName.toLowerCase()}:nth-child(${[...current.parentElement.children].indexOf(current) + 1})`);
     return {selector: `html>${parts.join('>')}`};
+  };
+  const controlPath = path(control);
+  const interactionSelector = controlPath.id ? `#${CSS.escape(controlPath.id)}` : controlPath.selector;
+  const startedAt = performance.now();
+  const report = finding => {
+    finding.interactionSelector = interactionSelector;
+    finding.elapsedMs = performance.now() - startedAt;
+    findings.push(finding);
+    if (reportBinding) pending.push(window[reportBinding](finding));
   };
   for (const element of document.body.querySelectorAll('*')) {
     if (visible(element) && (element === control || !control.contains(element)) && !ignored(element) && !expected(element)) baseline.set(element, {bounds: box(element), path: path(element)});
@@ -228,7 +233,7 @@ export function startObservation({selector, options, reportBinding, expectedChan
       const bounds = current?.getBoundingClientRect();
       const moved = bounds && (Math.abs(bounds.x + scrollX - before.bounds[0]) > options.tolerance || Math.abs(bounds.y + scrollY - before.bounds[1]) > options.tolerance || Math.abs(bounds.width - before.bounds[2]) > options.tolerance || Math.abs(bounds.height - before.bounds[3]) > options.tolerance);
       if (!current || !visible(current) || moved) {
-        report({check:'shift', selector: element.id ? `#${element.id}` : element.tagName.toLowerCase(), message:`Layout changes while interacting with ${selector}`}); shifted.add(element);
+        report({check:'shift', selector: element.id ? `#${element.id}` : element.tagName.toLowerCase(), message:`Layout changes while interacting with ${interactionSelector}`}); shifted.add(element);
       }
     }
     const sourceControl = control.isConnected ? control : control.id ? document.getElementById(control.id) : document.querySelector(selector);

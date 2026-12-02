@@ -75,6 +75,8 @@ Generated tests start with at least 30 seconds. After discovery, the timeout add
 
 Each generated test writes `result.json` even when an action, context setup or screenshot fails. Action failures retain partial findings. Screenshot failures have a separate `screenshotError` field. A successful capture writes `page.png`. Browser cleanup covers context and setup failures.
 
+Shift and error findings include `interactionSelector` for the causing control and `elapsedMs` since that control's observation began.
+
 ## Fixture evidence
 
 `npm test` serves seven independent bad/good page pairs from `tests/fixtures.mjs` across the full matrix, covering the six complaint categories with a separate icon-label pair. Each bad page must produce its expected finding, and each good page must have no findings. The responsive bad page fails only where its fixed width exceeds the available CSS viewport. Thirteen isolated regression fixtures cover ordinary app structures. Public Playwright consumer tests cover configuration, larger forms, failure reports and browser cleanup. `test-results/fixtures.json` records every fixture finding and geometry. `test-results/consumers` contains the public runner logs, JSON and captures.
