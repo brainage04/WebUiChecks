@@ -1,0 +1,10 @@
+{
+  "name": "@brainage04/web-ui-checks",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.mjs",
+  "scripts": {"test": "node --test tests/fixtures.test.mjs"},
+  "peerDependencies": {"@playwright/test": "^1.58.0"},
+  "devDependencies": {"@playwright/test": "^1.58.0"}
+}
