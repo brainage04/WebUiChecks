@@ -44,6 +44,21 @@ Run the same command in CI after starting the test server. Preserve `test-result
 
 Defaults live in `audit.mjs` and `index.mjs`. The default matrix combines desktop 1280 × 900 at 100%, 200% and 400% with phone 390 × 844, each at device scale 1 and 2. Zoom is a reflow emulation: viewport CSS dimensions divide by the zoom factor, and device scale multiplies by it. It does not manipulate browser chrome zoom. It exercises the corresponding available CSS space and pixel density, rather than browser zoom-specific APIs or resolution media queries.
 
+## Settings placement
+
+`expectNoSettingsControls(page, options?)` asserts that the page currently shown has no stored-configuration controls. It inspects visible buttons, links, inputs, selects, textareas and ARIA buttons, switches, checkboxes and links. A settings entry whose accessible label is exactly `Settings`, `Preferences` or `Options`, or `Open/Show/Go to` one of those, is allowed. Configuration terms in accessible labels, text, names, ids, placeholders or test ids fail. Password inputs fail. Switches and checkboxes fail unless the app declares them operational. Use it on the home or first route in the app's UI tests:
+
+```js
+import {expectNoSettingsControls} from '@brainage04/web-ui-checks';
+
+test('home keeps settings behind their entry', async ({page}) => {
+  await page.goto(process.env.UI_BASE_URL ?? 'http://127.0.0.1:3000');
+  await expectNoSettingsControls(page);
+});
+```
+
+`findSettingsControls(page, options?)` returns the same findings without asserting. `options.allow` lists selectors and `options.allowLabels` lists regular-expression strings for operational controls the heuristic cannot distinguish, such as a checkbox that turns off one current alarm. `options.additionalTerms` adds app-specific configuration words. Do not use the allowances to exempt settings controls. Move those behind the settings entry.
+
 ## App semantics
 
 Use a disposable app instance with synthetic data. Automatic actions can submit forms, delete records, follow links or trigger downloads. Never point this at production or real user content.

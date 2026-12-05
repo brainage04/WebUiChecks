@@ -2,6 +2,7 @@ import {test, expect} from '@playwright/test';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {defaults, inspectPage, startObservation} from './audit.mjs';
+export {findSettingsControls,expectNoSettingsControls} from './settings-placement.mjs';
 
 export const defaultMatrix = Object.freeze([
   {width:1280,height:900,zoom:1,deviceScaleFactor:1},
