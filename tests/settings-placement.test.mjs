@@ -26,7 +26,7 @@ const pages = {
   </main>`,
   '/content': `<!doctype html><main>
     <input type="search" aria-label="Search documents" value="server settings directory">
-    <textarea aria-label="Message">Please put the folder beside the account directory.</textarea>
+    <label>Message<textarea>Please put the folder beside the account directory.</textarea></label>
     <input aria-label="Observer count" data-testid="observerCount">
     <button>Accountant report</button>
   </main>`,
@@ -157,9 +157,10 @@ test('documented readiness waits for settings loaded after navigation', async ()
     const checking = assert.rejects(
       expectNoSettingsControls(page,{ready:page.locator('main[data-ready="true"]')}),
       /configuration term "directory"/,
-    );
+    ).then(() => null,error => error);
+    await page.evaluate(() => {});
     release();
-    await checking;
+    assert.equal(await checking,null);
   } finally {
     release();
     await page.close();

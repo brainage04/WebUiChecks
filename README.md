@@ -46,18 +46,22 @@ Defaults live in `audit.mjs` and `index.mjs`. The default matrix combines deskto
 
 ## Settings placement
 
-`expectNoSettingsControls(page, options?)` asserts that the page currently shown has no stored-configuration controls. It inspects visible buttons, links, inputs, selects, textareas and ARIA buttons, switches, checkboxes and links. A settings entry whose accessible label is exactly `Settings`, `Preferences` or `Options`, or `Open/Show/Go to` one of those, is allowed. Configuration terms in accessible labels, text, names, ids, placeholders or test ids fail. Password inputs fail. Switches and checkboxes fail unless the app declares them operational. Use it on the home or first route in the app's UI tests:
+`expectNoSettingsControls(page, options)` waits for the required `options.ready` condition, then asserts that the page has no stored-configuration controls. Pass a locator that becomes visible only after the app finishes loading its controls, or an async function that waits for that state. The caller must cover any subsequent loading or interactions with another assertion after their ready condition. The helper inspects visible controls throughout the document, including below the fold. It permits button or link entries whose accessible name, as calculated by Playwright, is exactly `Settings`, `Preferences` or `Options`, or `Open/Show/Go to` one of those. Configuration terms in labels, control text, names, ids, placeholders or test ids fail. Identifier attributes split camelCase and PascalCase words before matching. Editable input values and textarea contents do not identify settings. Password inputs fail. Switches and checkboxes fail unless the app declares them operational. Use it on the home or first route in the app's UI tests:
 
 ```js
 import {expectNoSettingsControls} from '@brainage04/web-ui-checks';
 
 test('home keeps settings behind their entry', async ({page}) => {
   await page.goto(process.env.UI_BASE_URL ?? 'http://127.0.0.1:3000');
-  await expectNoSettingsControls(page);
+  await expectNoSettingsControls(page,{
+    ready:page.locator('main[data-ready="true"]'),
+  });
 });
 ```
 
-`findSettingsControls(page, options?)` returns the same findings without asserting. `options.allow` lists selectors and `options.allowLabels` lists regular-expression strings for operational controls the heuristic cannot distinguish, such as a checkbox that turns off one current alarm. `options.additionalTerms` adds app-specific configuration words. Do not use the allowances to exempt settings controls. Move those behind the settings entry.
+The example app sets `data-ready="true"` on its main element after rendering its loaded controls. Use your app's actual readiness signal. For several loading states, pass `ready: async page => { ... }` and await each state inside that function.
+
+`findSettingsControls(page, options?)` takes an immediate snapshot and returns findings without asserting or waiting for readiness. `options.allow` lists selectors and `options.allowLabels` lists regular-expression strings for operational controls the heuristic cannot distinguish, such as a checkbox that turns off one current alarm. `options.additionalTerms` adds app-specific configuration words. Do not use the allowances to exempt settings controls. Move those behind the settings entry.
 
 ## App semantics
 
