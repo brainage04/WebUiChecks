@@ -18,9 +18,15 @@ export async function findSettingsControls(page, options = {}) {
     const allowExpressions = allowLabels.map(pattern => new RegExp(pattern,'i'));
     const textOf = element => {
       if (element?.querySelector('textarea')) {
-        const label = element.cloneNode(true);
-        for (const textarea of label.querySelectorAll('textarea')) textarea.remove();
-        return (label.textContent ?? '').replace(/\s+/g,' ').trim();
+        const walker = document.createTreeWalker(element,NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        let text = '';
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (node.parentElement.closest('textarea') || getComputedStyle(node.parentElement).visibility !== 'visible') continue;
+          range.selectNodeContents(node);
+          if (range.getClientRects().length) text += node.textContent;
+        }
+        return text.replace(/\s+/g,' ').trim();
       }
       return (element?.innerText ?? element?.textContent ?? '').replace(/\s+/g,' ').trim();
     };
