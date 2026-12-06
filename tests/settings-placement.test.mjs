@@ -20,6 +20,32 @@ const pages = {
     <button>Start baking</button>
     <label><input id="alarm" type="checkbox">Turn alarm off</label>
   </main>`,
+  '/identifiers': `<!doctype html><main>
+    <input aria-label="Location" data-testid="sharedDirectory">
+    <input aria-label="Address" data-testid="serverUrl">
+  </main>`,
+  '/content': `<!doctype html><main>
+    <input type="search" aria-label="Search documents" value="server settings directory">
+    <textarea aria-label="Message">Please put the folder beside the account directory.</textarea>
+    <input aria-label="Observer count" data-testid="observerCount">
+    <button>Accountant report</button>
+  </main>`,
+  '/entries': `<!doctype html><main>
+    <input type="button" value="Settings">
+    <span id="action">Open</span><span id="destination">Settings</span>
+    <button aria-labelledby="action destination">⚙</button>
+  </main>`,
+  '/below-fold': `<!doctype html><main>
+    <div style="height:200vh">Document content</div>
+    <input aria-label="Shared directory">
+  </main>`,
+  '/delayed': `<!doctype html><main>Loading</main><script>
+    fetch('/settings-response').then(response => response.text()).then(html => {
+      document.querySelector('main').innerHTML = html;
+      document.querySelector('main').dataset.ready = 'true';
+    });
+  </script>`,
+  '/ready': '<!doctype html><main data-ready="true"></main>',
 };
 before(async () => {
   server = createServer((request,response) => {
@@ -39,6 +65,7 @@ test('settings controls on a main page fail by label while its settings entry an
   const page = await browser.newPage();
   try {
     await page.goto(`${baseURL}/bad`);
+    const ready = page.locator('main');
     const findings = await findSettingsControls(page);
     assert.deepEqual(findings.map(finding => finding.reason),[
       'configuration term "directory"',
@@ -49,7 +76,7 @@ test('settings controls on a main page fail by label while its settings entry an
     assert.ok(findings[1].selector.endsWith('main>button:nth-of-type(2)'),findings[1].selector);
     assert.equal(findings[2].selector,'#rescore');
     await assert.rejects(
-      expectNoSettingsControls(page),
+      expectNoSettingsControls(page,{ready}),
       error => error.message.includes('#shared-directory') && error.message.includes('persistent toggle control') && !error.message.includes('#search'),
     );
   } finally { await page.close(); }
@@ -60,7 +87,81 @@ test('operational controls pass, and an operational toggle needs an explicit exc
   try {
     await page.goto(`${baseURL}/good`);
     assert.deepEqual((await findSettingsControls(page)).map(finding => finding.label),['Turn alarm off']);
-    await expectNoSettingsControls(page,{allowLabels:['^turn alarm off$']});
-    await expectNoSettingsControls(page,{allow:['#alarm']});
+    await expectNoSettingsControls(page,{ready:page.locator('main'),allowLabels:['^turn alarm off$']});
+    await expectNoSettingsControls(page,{ready:page.locator('main'),allow:['#alarm']});
   } finally { await page.close(); }
+});
+
+test('camelCase identifiers identify settings without matching unrelated words', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(`${baseURL}/identifiers`);
+    assert.deepEqual((await findSettingsControls(page)).map(finding => finding.testId),['sharedDirectory','serverUrl']);
+  } finally { await page.close(); }
+});
+
+test('editable content and unrelated words remain operational', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(`${baseURL}/content`);
+    await expectNoSettingsControls(page,{ready:page.locator('main')});
+  } finally { await page.close(); }
+});
+
+test('native buttons and composed accessible names permit settings entries', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(`${baseURL}/entries`);
+    await expectNoSettingsControls(page,{ready:page.locator('main')});
+  } finally { await page.close(); }
+});
+
+test('settings controls below the fold fail', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(`${baseURL}/below-fold`);
+    assert.ok(await page.locator('input').evaluate(element => element.getBoundingClientRect().top > innerHeight));
+    await assert.rejects(expectNoSettingsControls(page,{ready:page.locator('main')}),/configuration term "directory"/);
+  } finally { await page.close(); }
+});
+
+test('the assertion requires an explicit app-ready condition', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(`${baseURL}/ready`);
+    await assert.rejects(expectNoSettingsControls(page),/ready/);
+    let awaited = false;
+    await expectNoSettingsControls(page,{ready:async currentPage => {
+      await currentPage.locator('[data-ready="true"]').waitFor();
+      awaited = true;
+    }});
+    assert.equal(awaited,true);
+  } finally { await page.close(); }
+});
+
+test('documented readiness waits for settings loaded after navigation', async () => {
+  const page = await browser.newPage();
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  let requested;
+  const requestStarted = new Promise(resolve => { requested = resolve; });
+  await page.route('**/settings-response',async route => {
+    requested();
+    await held;
+    await route.fulfill({contentType:'text/html',body:'<input aria-label="Shared directory">'});
+  });
+  try {
+    await page.goto(`${baseURL}/delayed`);
+    await requestStarted;
+    assert.deepEqual(await findSettingsControls(page),[]);
+    const checking = assert.rejects(
+      expectNoSettingsControls(page,{ready:page.locator('main[data-ready="true"]')}),
+      /configuration term "directory"/,
+    );
+    release();
+    await checking;
+  } finally {
+    release();
+    await page.close();
+  }
 });
