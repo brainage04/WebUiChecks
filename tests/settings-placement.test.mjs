@@ -27,6 +27,7 @@ const pages = {
   '/content': `<!doctype html><main>
     <input type="search" aria-label="Search documents" value="server settings directory">
     <label>Message<textarea>Please put the folder beside the account directory.</textarea></label>
+    <label>Message<textarea></textarea><span hidden>Server unavailable</span></label>
     <input aria-label="Observer count" data-testid="observerCount">
     <button>Accountant report</button>
   </main>`,
