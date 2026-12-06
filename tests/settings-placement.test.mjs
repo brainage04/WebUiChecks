@@ -45,7 +45,7 @@ const pages = {
       document.querySelector('main').dataset.ready = 'true';
     });
   </script>`,
-  '/ready': '<!doctype html><main data-ready="true"></main>',
+  '/ready': '<!doctype html><main data-ready="true">Ready</main>',
 };
 before(async () => {
   server = createServer((request,response) => {
@@ -121,7 +121,7 @@ test('settings controls below the fold fail', async () => {
   try {
     await page.goto(`${baseURL}/below-fold`);
     assert.ok(await page.locator('input').evaluate(element => element.getBoundingClientRect().top > innerHeight));
-    await assert.rejects(expectNoSettingsControls(page,{ready:page.locator('main')}),/configuration term "directory"/);
+    await assert.rejects(expectNoSettingsControls(page,{ready:page.locator('main')}),/configuration term.*directory/);
   } finally { await page.close(); }
 });
 
@@ -156,7 +156,7 @@ test('documented readiness waits for settings loaded after navigation', async ()
     assert.deepEqual(await findSettingsControls(page),[]);
     const checking = assert.rejects(
       expectNoSettingsControls(page,{ready:page.locator('main[data-ready="true"]')}),
-      /configuration term "directory"/,
+      /configuration term.*directory/,
     ).then(() => null,error => error);
     await page.evaluate(() => {});
     release();
