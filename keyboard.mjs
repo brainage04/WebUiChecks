@@ -75,7 +75,7 @@ export function readFocus() {
 
 const popupSelectors = Object.freeze({
   menu: '[role="menu"]',
-  listbox: '[role="listbox"]',
+  listbox: '[role="listbox"],select[multiple],select[size]:not([size="1"])',
   tree: '[role="tree"]',
   grid: '[role="grid"]',
   dialog: '[role="dialog"],[role="alertdialog"],dialog[open]',
@@ -83,8 +83,17 @@ const popupSelectors = Object.freeze({
 
 export function readPopups([key, selector]) {
   const control = document.querySelector(`[data-ui-kbd="${key}"]`);
-  const visible = element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden';
-  return {popups: selector ? [...document.querySelectorAll(selector)].filter(visible).length : 0, expanded: control?.getAttribute('aria-expanded') ?? null};
+  const controlled = control?.getAttribute('aria-controls')?.split(/\s+/);
+  const popups = [];
+  if (selector) {
+    document.querySelectorAll(selector).forEach((element, index) => {
+      if (controlled && !controlled.includes(element.id)) return;
+      if (!element.checkVisibility({opacityProperty: true, visibilityProperty: true})) return;
+      if (!element.hasAttribute('data-ui-popup')) element.setAttribute('data-ui-popup', String(index));
+      popups.push(`${element.tagName}#${element.getAttribute('data-ui-popup')}`);
+    });
+  }
+  return {popups, expanded: control?.getAttribute('aria-expanded') ?? null};
 }
 
 export function readDialogs() {
@@ -206,8 +215,9 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, resu
     if (page.url() !== url) continue;
     const after = await page.evaluate(readDialogs);
     const popupAfter = await page.evaluate(readPopups, [key, popupSelector]);
-    const popupOpened = popupAfter.popups > popupBefore.popups;
-    if (popupSelector && popupAfter.popups === popupBefore.popups) {
+    const popupOpened = popupAfter.popups.some(popup => !popupBefore.popups.includes(popup));
+    const popupClosed = popupBefore.popups.some(popup => !popupAfter.popups.includes(popup));
+    if (popupSelector && !popupOpened && !popupClosed) {
       findings.push({check: 'keyboard', selector: description, message: `aria-haspopup="${advertised}" but Enter neither opens nor closes a visible ${advertised === 'true' ? 'menu' : advertised}`});
     }
     if (popupBefore.expanded !== null && popupAfter.expanded === popupBefore.expanded) {

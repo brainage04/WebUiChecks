@@ -52,7 +52,7 @@ Defaults live in `audit.mjs` and `index.mjs`. The default matrix combines deskto
 
 Phone geometries in the default matrix set `touch: true`. Their browser context uses `hasTouch` and `isMobile`, automatic click interactions use `tap`, and the touch-target check runs. Add `touch: true` to your own matrix entries to get the same.
 
-`defineUiChecks` also registers a `load` test and a `keyboard` test for each route at every matrix geometry with zoom 1, at the lowest device scale for its width. Configure or disable them:
+`defineUiChecks` also registers a `load` test and a `keyboard` test for each route. Each runs once per width, height and input type, at zoom 1 and the lowest device scale. Configure or disable them:
 
 ```js
 defineUiChecks({

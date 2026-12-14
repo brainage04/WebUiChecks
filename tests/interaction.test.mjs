@@ -22,6 +22,11 @@ before(async () => {
       return;
     }
     if (request.url === '/reset.js') { request.socket.destroy(); return; }
+    if (request.url === '/skip-link') {
+      response.setHeader('content-type', 'text/html');
+      response.end(wrap('<a href="#main" style="position:fixed;top:0.5rem;left:0.5rem;transform:translateY(-150%)">Skip to content</a><main id="main"><button style="width:80px;height:44px">Go</button></main>'));
+      return;
+    }
     if (request.url === '/tap') {
       response.setHeader('content-type', 'text/html');
       response.end(wrap('<button id="b" onpointerdown="this.dataset.pointer=event.pointerType" onclick="this.dataset.clicked=1" style="width:60px;height:44px">Tap</button>'));
@@ -110,4 +115,11 @@ for (const [name, contract] of Object.entries(keyboardPages)) {
 test('load and keyboard checks reject a matrix without a zoom 1 geometry before registering tests', () => {
   const zoomed = [{width: 1280, height: 900, zoom: 2, deviceScaleFactor: 1}];
   assert.throws(() => defineUiChecks({baseURL, routes: ['/'], matrix: zoomed}), /zoom 1/);
+});
+
+test('a skip link positioned above the page is left to the keyboard pass', async () => {
+  const result = await withPage(desktop, page => auditRoute(page, {baseURL, route: '/skip-link', observationMs: 50, repetitions: 1}));
+  assert.deepEqual(result.findings, []);
+  assert.equal(result.controls, 1);
+  assert.equal(result.excluded.length, 1);
 });

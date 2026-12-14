@@ -61,6 +61,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
     index, tag:element.tagName,type:element.type, editable:element.isContentEditable,
     overrideIndex:overrides.findIndex(selector => element.matches(selector)),
     ignored:!!element.closest('[data-ui-check-ignore]'),
+    offPage:(rect => rect.right <= 0 || rect.bottom <= 0)(element.getBoundingClientRect()),
   })), (interactions ?? []).map(plan => plan.selector));
   const inputValues = {number:'1',date:'2026-01-01',time:'12:00',month:'2026-01',week:'2026-W01','datetime-local':'2026-01-01T12:00',email:'ui@example.invalid',url:'https://example.invalid'};
   const plans = [];
@@ -72,7 +73,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
       ...(interactions ?? [])[item.overrideIndex],
     };
     const locator = plan.selector ? page.locator(plan.selector) : page.locator(selectors).nth(plan.index);
-    const reason = item.ignored ? 'Explicitly ignored subtree' : !await locator.isVisible() ? 'Not visible' : !await locator.isEnabled() ? 'Not enabled' : ['fill','select'].includes(plan.action) && !await locator.isEditable() ? 'Not editable' : undefined;
+    const reason = item.ignored ? 'Explicitly ignored subtree' : item.offPage ? 'Positioned off the page until focused, covered by the keyboard test' : !await locator.isVisible() ? 'Not visible' : !await locator.isEnabled() ? 'Not enabled' : ['fill','select'].includes(plan.action) && !await locator.isEditable() ? 'Not editable' : undefined;
     if (reason) {
       if (item.overrideIndex !== -1) throw new Error(`Explicit interaction cannot run: ${plan.selector}: ${reason}`);
       excluded.push({control:plan.index,reason});
