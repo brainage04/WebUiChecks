@@ -3,6 +3,8 @@ export const defaults = Object.freeze({
   minimumWasteWidth: 160, tableInset: 24, repetitions: 3, observationMs: 350,
   // WCAG 2.2 success criterion 2.5.8 Target Size (Minimum), level AA.
   touchTargetMinimum: 24,
+  // Visually hidden text (the .sr-only pattern) is one pixel square and clipped on purpose.
+  visuallyHiddenSize: 1,
   errorSelector: '[role="alert"],[aria-live="assertive"],[aria-invalid="true"],.error,[data-ui-error]',
   componentSelector: '[data-ui-component],article,fieldset',
 });
@@ -33,6 +35,7 @@ export function inspectPage(options) {
   };
   for (const element of document.body.querySelectorAll('*')) {
     if (!visible(element) || ignored(element)) continue;
+    if (element.offsetWidth <= options.visuallyHiddenSize && element.offsetHeight <= options.visuallyHiddenSize) continue;
     const style = getComputedStyle(element);
     const overflowX = element.scrollWidth > element.clientWidth + options.tolerance && element.clientWidth && !['auto', 'scroll'].includes(style.overflowX);
     const overflowY = element.scrollHeight > element.clientHeight + options.tolerance && element.clientHeight && ['hidden', 'clip'].includes(style.overflowY);
