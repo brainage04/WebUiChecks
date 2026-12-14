@@ -195,11 +195,20 @@ export function inspectPage(options) {
       const left = Math.min(...boxes.map(box => box.left)), top = Math.min(...boxes.map(box => box.top));
       return {left, top, right: Math.max(...boxes.map(box => box.right)), bottom: Math.max(...boxes.map(box => box.bottom))};
     };
+    const inSentence = link => {
+      let block = link.parentElement;
+      while (block && getComputedStyle(block).display.startsWith('inline')) block = block.parentElement;
+      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.textContent.trim() && !node.parentElement.closest(targetSelector)) return true;
+      }
+      return false;
+    };
     const targets = [];
     for (const element of document.querySelectorAll(targetSelector)) {
       if (!visible(element) && !(element instanceof HTMLInputElement && element.labels?.length)) continue;
       if (ignored(element) || element.matches(':disabled')) continue;
-      if (element.matches('a[href]') && getComputedStyle(element).display === 'inline' && element.parentElement.textContent.trim() !== element.textContent.trim()) continue;
+      if (element.matches('a[href]') && getComputedStyle(element).display === 'inline' && inSentence(element)) continue;
       const boxes = [rect(element), ...(element instanceof HTMLInputElement ? [...element.labels ?? []].filter(visible).map(rect) : [])].filter(box => box.width && box.height);
       if (boxes.length) targets.push({element, box: union(boxes)});
     }

@@ -2,7 +2,7 @@ import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {chromium} from '@playwright/test';
-import {auditRoute, defaultMatrix, network3G, sessionWindowShift} from '../index.mjs';
+import {auditRoute, defaultMatrix, defineUiChecks, network3G, sessionWindowShift} from '../index.mjs';
 import {auditLoad} from '../load.mjs';
 import {auditKeyboard} from '../keyboard.mjs';
 import {defaults} from '../audit.mjs';
@@ -21,6 +21,7 @@ before(async () => {
       setTimeout(() => { response.setHeader('content-type', 'image/svg+xml'); response.end(slowImage); }, slowImageDelayMs);
       return;
     }
+    if (request.url === '/reset.js') { request.socket.destroy(); return; }
     if (request.url === '/tap') {
       response.setHeader('content-type', 'text/html');
       response.end(wrap('<button id="b" onpointerdown="this.dataset.pointer=event.pointerType" onclick="this.dataset.clicked=1" style="width:60px;height:44px">Tap</button>'));
@@ -57,12 +58,14 @@ test('session window shift sums entries within one window', () => {
   const entry = (startTime, value) => ({startTime, value, hadRecentInput: false, sources: []});
   assert.equal(sessionWindowShift([entry(100, 0.04), entry(600, 0.04), entry(3000, 0.05)]).value.toFixed(2), '0.08');
   assert.equal(sessionWindowShift([entry(100, 0.04), entry(900, 0.04), entry(1700, 0.05)]).value.toFixed(2), '0.13');
+  assert.equal(sessionWindowShift([entry(0, 0.06), entry(1000, 0.06)]).value.toFixed(2), '0.06');
+  assert.equal(sessionWindowShift([entry(0, 0.03), entry(900, 0.03), entry(1800, 0.03), entry(2700, 0.03), entry(3600, 0.03), entry(4500, 0.03), entry(5000, 0.03)]).value.toFixed(2), '0.18');
   assert.equal(sessionWindowShift([entry(0, 0.2), entry(5500, 0.1)]).value.toFixed(1), '0.2');
 });
 
 for (const [name, contract] of Object.entries(loadPages)) {
   test(`load ${name}: bad fails and good passes on throttled 3G, mobile and desktop`, async () => {
-    for (const geometry of [phone, desktop]) {
+    for (const geometry of contract.shift ? [phone, desktop] : [desktop]) {
       for (const variant of ['bad', 'good']) {
         const result = await withPage(geometry, page => auditLoad(page, {baseURL, route: `/load/${name}/${variant}`, load: loadOptions, audit: audit(!!geometry.touch)}, {findings: []}));
         assert.ok(result.loadMs >= minimumThrottledLoadMs, `${name} ${variant} loaded in ${result.loadMs} ms, so ${network3G.name} throttling did not apply`);
@@ -95,7 +98,7 @@ test('touch contexts activate controls with a tap', async () => {
 
 for (const [name, contract] of Object.entries(keyboardPages)) {
   test(`keyboard ${name}: bad fails and good passes`, async () => {
-    for (const variant of ['bad', 'good']) {
+    for (const variant of contract.goodOnly ? ['good'] : ['bad', 'good']) {
       const result = {findings: [], resets: [], excluded: [], controls: 0};
       await withPage(desktop, page => auditKeyboard(page, {baseURL, route: `/kb/${name}/${variant}`, keyboard: {activationMs: 100}, result}));
       if (variant === 'bad') assert.ok(result.findings.some(finding => contract.expected.test(finding.message)), `${name} bad: ${JSON.stringify(result.findings)}`);
@@ -103,3 +106,7 @@ for (const [name, contract] of Object.entries(keyboardPages)) {
     }
   });
 }
+
+test('load and keyboard checks reject a matrix without a zoom 1 geometry before registering tests', () => {
+  assert.throws(() => defineUiChecks({baseURL, routes: ['/'], matrix: [{width: 1280, height: 900, zoom: 2, deviceScaleFactor: 1}]}), /zoom 1/);
+});

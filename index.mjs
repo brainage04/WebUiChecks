@@ -135,7 +135,8 @@ export function profileGeometries(matrix) {
     const key = `${geometry.width}x${geometry.height}${geometry.touch ? ' touch' : ''}`;
     if (!profiles.has(key) || geometry.deviceScaleFactor < profiles.get(key).deviceScaleFactor) profiles.set(key,geometry);
   }
-  return profiles.size ? [...profiles.values()] : [matrix[0]];
+  if (!profiles.size) throw new Error('The load and keyboard checks need a matrix entry with zoom 1; add one or set load and keyboard to false');
+  return [...profiles.values()];
 }
 
 function contextFor(config, {width,height,zoom,deviceScaleFactor,touch}) {
@@ -183,6 +184,7 @@ export function defineUiChecks(config) {
   if (!config?.baseURL || !Array.isArray(config.routes) || !config.routes.length) throw new Error('baseURL and a nonempty routes list are required');
   const matrix = config.matrix ?? defaultMatrix;
   validateGeometry(matrix);
+  const profiles = config.load === false && config.keyboard === false ? [] : profileGeometries(matrix);
   if (config.timeoutMs !== undefined && (!Number.isFinite(config.timeoutMs) || config.timeoutMs <= 0)) throw new Error('timeoutMs must be positive and finite');
   for (const geometry of matrix) {
     const {width,height,zoom,deviceScaleFactor,touch} = geometry;
@@ -193,7 +195,6 @@ export function defineUiChecks(config) {
       })});
     });
   }
-  const profiles = profileGeometries(matrix);
   const auditOptions = touch => ({...Object.fromEntries(Object.entries(defaults).map(([key,value]) => [key,config[key] ?? value])),touch:!!touch});
   if (config.load !== false) {
     const load = config.load ?? {};

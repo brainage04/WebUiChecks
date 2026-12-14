@@ -10,11 +10,8 @@ export const network3G = Object.freeze({
 
 export const loadDefaults = Object.freeze({
   network: network3G,
-  // web.dev "good" Cumulative Layout Shift threshold.
   shiftThreshold: 0.1,
-  // Time after the load event during which late shifts still count.
   settleMs: 1500,
-  // Scroll steps reveal lazy-loaded content that shifts layout.
   scrollStepMs: 250,
   loadTimeoutMs: 120_000,
 });
@@ -48,7 +45,7 @@ export function sessionWindowShift(entries) {
   let best = {value: 0, entries: []}, current = {value: 0, entries: []};
   for (const entry of entries) {
     const last = current.entries.at(-1), first = current.entries[0];
-    if (last && (entry.startTime - last.startTime > sessionGapMs || entry.startTime - first.startTime > sessionMaxMs)) current = {value: 0, entries: []};
+    if (last && (entry.startTime - last.startTime >= sessionGapMs || entry.startTime - first.startTime >= sessionMaxMs)) current = {value: 0, entries: []};
     current.value += entry.value;
     current.entries.push(entry);
     if (current.value > best.value) best = {value: current.value, entries: [...current.entries]};
@@ -73,7 +70,6 @@ export async function auditLoad(page, {baseURL, route, setup, load, audit}, resu
   const startedAt = Date.now();
   await page.goto(new URL(route, baseURL).href, {waitUntil: 'load', timeout: options.loadTimeoutMs});
   result.loadMs = Date.now() - startedAt;
-  await setup?.(page, route);
   const {pageHeight, viewportHeight} = await page.evaluate(() => ({pageHeight: document.documentElement.scrollHeight, viewportHeight: innerHeight}));
   for (let top = viewportHeight; top < pageHeight; top += viewportHeight) {
     await page.evaluate(top => scrollTo(0, top), top);
@@ -83,6 +79,7 @@ export async function auditLoad(page, {baseURL, route, setup, load, audit}, resu
   await page.waitForTimeout(options.settleMs);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const entries = await page.evaluate(() => window.__uiLoadShifts);
+  await setup?.(page, route);
   const total = entries.reduce((sum, entry) => sum + entry.value, 0);
   const worst = sessionWindowShift(entries);
   result.layoutShift = {value: worst.value, total, threshold: options.shiftThreshold, entries};

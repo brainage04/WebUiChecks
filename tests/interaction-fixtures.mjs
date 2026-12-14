@@ -3,13 +3,17 @@ const imageWidth = 600;
 const imageHeight = 300;
 
 export const loadPages = {
-  'image-shift': {expected: /Layout shifts by/, render: bad => `<h1>Title</h1><img src="/slow.svg" alt="Chart" ${bad ? '' : `width="${imageWidth}" height="${imageHeight}" style="max-width:100%;height:auto"`}><div class="filler">Content below</div>`},
-  'late-banner': {expected: /Layout shifts by/, render: bad => `<div id="slot" style="${bad ? '' : `height:${imageHeight}px`}"></div><div class="filler">Content below</div><script>setTimeout(()=>{const s=document.querySelector('#slot');s.style.height='${imageHeight}px';s.textContent='Banner'},600)</script>`},
-  'missing-resources': {expected: /HTTP 404|Request failed|Uncaught error/, render: bad => `<h1>Title</h1>${bad ? '<img src="/missing.png" alt=""><script src="/missing.js"></script><script>throw new Error("boom")</script>' : ''}<p>Content</p>`},
+  'image-shift': {shift: true, expected: /Layout shifts by/, render: bad => `<h1>Title</h1><img src="/slow.svg" alt="Chart" ${bad ? '' : `width="${imageWidth}" height="${imageHeight}" style="max-width:100%;height:auto"`}><div class="filler">Content below</div>`},
+  'late-banner': {shift: true, expected: /Layout shifts by/, render: bad => `<div id="slot" style="${bad ? '' : `height:${imageHeight}px`}"></div><div class="filler">Content below</div><script>setTimeout(()=>{const s=document.querySelector('#slot');s.style.height='${imageHeight}px';s.textContent='Banner'},600)</script>`},
+  'http-error': {expected: /HTTP 404/, render: bad => `<h1>Title</h1>${bad ? '<img src="/missing.png" alt="">' : ''}<p>Content</p>`},
+  'request-failure': {expected: /Request failed/, render: bad => `<h1>Title</h1>${bad ? '<script src="/reset.js"></script>' : ''}<p>Content</p>`},
+  'uncaught-error': {expected: /Uncaught error: Error: boom/, render: bad => `<h1>Title</h1>${bad ? '<script>throw new Error("boom")</script>' : ''}<p>Content</p>`},
+  'console-error': {expected: /Console error: bad state/, render: bad => `<h1>Title</h1>${bad ? '<script>console.error("bad state")</script>' : ''}<p>Content</p>`},
 };
 
 export const touchPages = {
   'small-neighbours': {render: bad => `<div>${[1,2,3].map(index => `<button aria-label="Action ${index}" style="width:${bad ? 16 : 44}px;height:${bad ? 16 : 44}px;padding:0;margin:${bad ? 2 : 4}px"></button>`).join('')}</div>`},
+  'adjacent-links': {render: bad => `<nav>${[1,2,3].map(index => `<a href="#p${index}" style="${bad ? '' : 'padding:12px 16px;display:inline-block'}">${'ABC'[index - 1]}</a>`).join(bad ? ' ' : '')}</nav>`},
   'isolated-small': {goodOnly: true, render: () => `<button aria-label="Close" style="width:16px;height:16px;padding:0;margin:40px"></button><p>Read the <a href="#x">documentation</a> before starting.</p>`},
 };
 
@@ -26,6 +30,12 @@ export const keyboardPages = {
   'dialog-focus': {expected: /opened but focus stayed outside/, render: bad => bad
     ? `<button id="open" onclick="document.querySelector('#dlg').hidden=false">Open</button><div id="dlg" role="dialog" aria-modal="true" aria-label="Settings" hidden style="border:1px solid;padding:16px"><button id="done" onclick="document.querySelector('#dlg').hidden=true">Done</button></div>`
     : `<button id="open" onclick="document.querySelector('#dlg').showModal()">Open</button><dialog id="dlg" aria-label="Settings"><button id="done" onclick="this.closest('dialog').close()">Done</button></dialog>`},
+  'button-in-disclosure': {goodOnly: true, render: () => '<details open><summary>More</summary><button id="save" onclick="this.dataset.saved=1">Save</button></details>'},
+  'select-name': {expected: /no accessible name/, render: bad => `${bad ? '' : '<label for="s">Colour</label>'}<select id="s"><option>Red</option><option>Blue</option></select><textarea aria-label="Notes">Initial</textarea>`},
+  'inert-popup': {expected: /aria-expanded stays/, render: bad => `<button aria-haspopup="menu" aria-expanded="false" onclick="${bad ? '' : "this.setAttribute('aria-expanded','true')"}" onkeydown="if(event.key==='Escape')this.setAttribute('aria-expanded','false')">Menu</button>`},
+  'modal-escape': {expected: /Tab leaves the modal/, render: bad => bad
+    ? `<button id="open" onclick="const d=document.querySelector('#dlg');d.hidden=false;d.querySelector('button').focus()">Open</button><button>A</button><button>B</button><div id="dlg" role="dialog" aria-modal="true" aria-label="Settings" hidden><button id="done" onclick="document.querySelector('#dlg').hidden=true">Done</button></div>`
+    : `<button id="open" onclick="document.querySelector('#dlg').showModal()">Open</button><button>A</button><button>B</button><dialog id="dlg" aria-label="Settings"><button id="done" onclick="this.closest('dialog').close()">Done</button></dialog>`},
   disclosure: {expected: /Disclosure does not toggle/, render: bad => `<details><summary ${bad ? 'onclick="event.preventDefault()"' : ''}>More</summary><p>Details</p></details>`},
   obscured: {expected: /covered by/, render: bad => `<button>First</button>${bad ? '<div style="position:fixed;inset:0;background:rgba(255,255,255,.01)"></div>' : ''}`},
 };

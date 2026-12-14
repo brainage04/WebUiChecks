@@ -1,44 +1,29 @@
 export const keyboardDefaults = Object.freeze({
-  // Pixels around the focused control compared against its unfocused rendering.
   ringPadding: 12,
-  // Time for a focus transition to finish before the focused rendering is captured.
   focusSettleMs: 50,
-  // Time after pressing Enter or Space before the result is read.
   activationMs: 250,
-  // Tab presses beyond the number of expected stops, to detect elements the scan did not predict.
   extraTabs: 5,
-  // Upper bound on controls that are activated with the keyboard per route.
   maximumActivations: 40,
 });
 
 const marker = 'data-ui-kbd';
 
-// Serialized by Playwright. Marks every candidate with data-ui-kbd="<ordinal>" and returns the static findings.
 export function inspectKeyboard() {
   const marker = 'data-ui-kbd';
   const label = element => element.id ? `#${element.id}` : `${element.tagName.toLowerCase()}${element.className && typeof element.className === 'string' ? `.${element.className.trim().split(/\s+/).join('.')}` : ''}`;
-  const hidden = element => !element.getClientRects().length || getComputedStyle(element).visibility === 'hidden' || element.closest('[inert],[data-ui-check-ignore]');
+  const modal = document.querySelector('dialog:modal');
+  const hidden = element => !element.getClientRects().length || getComputedStyle(element).visibility === 'hidden' || element.closest('[inert],[data-ui-check-ignore]') || (modal && !modal.contains(element));
   const nativeSelector = 'a[href],button,input:not([type="hidden"]),select,textarea,summary,iframe,audio[controls],video[controls],[contenteditable=""],[contenteditable="true"]';
   const composite = '[role="tablist"],[role="radiogroup"],[role="menu"],[role="menubar"],[role="listbox"],[role="toolbar"],[role="grid"],[role="tree"],[role="treegrid"]';
   const findings = [];
   const add = (element, message) => findings.push({check: 'keyboard', selector: label(element), message});
-  const name = element => {
-    const text = value => value?.replace(/\s+/g, ' ').trim();
-    const labelled = element.getAttribute('aria-labelledby')?.split(/\s+/).map(id => document.getElementById(id)?.textContent).join(' ');
-    if (text(element.getAttribute('aria-label')) || text(labelled)) return true;
-    if (element.labels && [...element.labels].some(item => text(item.textContent))) return true;
-    if (element instanceof HTMLInputElement && ['submit', 'button', 'reset'].includes(element.type) && text(element.value)) return true;
-    if (element instanceof HTMLInputElement && element.type === 'image' && text(element.alt)) return true;
-    if (text(element.textContent)) return true;
-    if ([...element.querySelectorAll('img[alt],svg title,[aria-label]')].some(item => text(item.getAttribute('alt') ?? item.getAttribute('aria-label') ?? item.textContent))) return true;
-    return !!(text(element.getAttribute('title')) || text(element.getAttribute('placeholder')));
-  };
   const radioStop = element => {
     if (!(element instanceof HTMLInputElement) || element.type !== 'radio' || !element.name) return true;
     const group = [...(element.form ?? document).querySelectorAll('input[type="radio"]')].filter(item => item.name === element.name && !item.disabled && !hidden(item));
     return (group.find(item => item.checked) ?? group[0]) === element;
   };
   const tabbable = [];
+  const named = [];
   let ordinal = 0;
   for (const element of document.body.querySelectorAll('*')) {
     element.removeAttribute(marker);
@@ -49,11 +34,11 @@ export function inspectKeyboard() {
     if (focusable) {
       const index = ordinal++;
       element.setAttribute(marker, String(index));
+      if (element.tabIndex >= 0) named.push({key: index, selector: label(element)});
       if (element.tabIndex >= 0 && radioStop(element)) tabbable.push({key: index, selector: label(element), tag: element.tagName.toLowerCase()});
       if (element.tabIndex < 0 && native && !element.closest(composite) && !element.hasAttribute('aria-hidden')) add(element, 'Control is removed from the tab order (tabindex="-1")');
       if (Number(attribute) > 0) add(element, `Positive tabindex="${attribute}" reorders keyboard navigation`);
       if (!native && !element.getAttribute('role') && !element.closest(composite)) add(element, `Focusable <${element.tagName.toLowerCase()}> has no role; use a real button, link or input`);
-      if (element.tabIndex >= 0 && !name(element) && !element.matches('iframe') && !(element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type) && element.closest('label'))) add(element, 'Control has no accessible name');
     }
   }
   const hasFocusable = element => element.matches(`${nativeSelector},[tabindex]`) || element.querySelector(`${nativeSelector},[tabindex]`) || element.closest(`${nativeSelector},[tabindex]`);
@@ -64,10 +49,9 @@ export function inspectKeyboard() {
     if (element.closest('label') || element.matches('[role="option"],[role="tab"],[role="menuitem"],[role="treeitem"],[role="gridcell"]')) continue;
     add(element, 'Clickable element cannot be reached with the keyboard');
   }
-  return {tabbable, findings};
+  return {tabbable, named, findings};
 }
 
-// Reads the focused element inside the page. Positions are viewport CSS pixels.
 export function readFocus() {
   const active = document.activeElement;
   if (!active || active === document.body || active === document.documentElement) return {body: true};
@@ -116,6 +100,12 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, resu
   await load();
   const info = await page.evaluate(inspectKeyboard);
   findings.push(...info.findings);
+  for (const control of info.named) {
+    const target = page.locator(`[${marker}="${control.key}"]`);
+    if (await target.evaluate(element => element.matches('iframe'))) continue;
+    const first = (await target.ariaSnapshot()).split('\n')[0];
+    if (!/^- (generic|text)\b/.test(first) && !/^- \S+ "/.test(first)) findings.push({check: 'keyboard', selector: control.selector, message: 'Control has no accessible name'});
+  }
   const expected = new Set(info.tabbable.map(stop => String(stop.key)));
   result.keyboard = {expectedStops: info.tabbable.length, stops: [], activated: []};
   const seen = new Set();
@@ -176,12 +166,13 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, resu
     const control = page.locator(`[${marker}="${key}"]`);
     if (await control.count() !== 1) continue;
     const description = await control.evaluate(element => element.id ? `#${element.id}` : `${element.tagName.toLowerCase()}${element.className && typeof element.className === 'string' ? `.${element.className.trim().split(/\s+/).join('.')}` : ''}`);
-    const detailsOpen = () => control.evaluate(element => element.closest('details')?.open);
+    const detailsOpen = () => control.evaluate(element => element.matches('summary') ? element.parentElement.open : undefined);
     await control.focus();
     const url = page.url();
     const before = await page.evaluate(readDialogs);
     const detailsBefore = await detailsOpen();
     const popup = await control.getAttribute('aria-haspopup') !== null;
+    const expandedBefore = await control.getAttribute('aria-expanded');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(options.activationMs);
     result.keyboard.activated.push(description);
@@ -198,10 +189,15 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, resu
     for (const dialog of opened) {
       if (!dialog.containsFocus) findings.push({check: 'keyboard', selector: description, message: `${dialog.selector} opened but focus stayed outside it`});
       else if (dialog.modal) {
-        for (let press = 0; press < dialog.focusableCount + 2; press++) await page.keyboard.press('Tab');
-        const state = await page.evaluate(readDialogs);
-        const trapped = state.dialogs.find(candidate => candidate.selector === dialog.selector);
-        if (trapped && !trapped.containsFocus && !state.activeBody) findings.push({check: 'keyboard', selector: dialog.selector, message: 'Tab leaves the modal dialog while it is open'});
+        for (let press = 0; press < dialog.focusableCount + 2; press++) {
+          await page.keyboard.press('Tab');
+          const state = await page.evaluate(readDialogs);
+          const current = state.dialogs.find(candidate => candidate.selector === dialog.selector);
+          if (current && !current.containsFocus && !state.activeBody) {
+            findings.push({check: 'keyboard', selector: dialog.selector, message: 'Tab leaves the modal dialog while it is open'});
+            break;
+          }
+        }
       }
       await page.keyboard.press('Escape');
       await page.waitForTimeout(options.activationMs);
@@ -212,7 +208,9 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, resu
         findings.push({check: 'keyboard', selector: description, message: 'Focus does not return to the control that opened the dialog'});
       }
     }
-    if (popup && await control.count() && await control.getAttribute('aria-expanded') === 'true') {
+    if (expandedBefore !== null && await control.count() && await control.getAttribute('aria-expanded') === expandedBefore) {
+      findings.push({check: 'keyboard', selector: description, message: `aria-expanded stays "${expandedBefore}" when Enter is pressed`});
+    } else if (popup && await control.count() && await control.getAttribute('aria-expanded') === 'true') {
       await page.keyboard.press('Escape');
       await page.waitForTimeout(options.activationMs);
       if (await control.getAttribute('aria-expanded') === 'true') findings.push({check: 'keyboard', selector: description, message: 'Escape does not close the popup'});
