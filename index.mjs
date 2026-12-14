@@ -2,21 +2,25 @@ import {test, expect} from '@playwright/test';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {defaults, inspectPage, startObservation} from './audit.mjs';
+import {auditLoad, loadDefaults} from './load.mjs';
+import {auditKeyboard, keyboardDefaults} from './keyboard.mjs';
+export {network3G, sessionWindowShift} from './load.mjs';
+export {keyboardDefaults} from './keyboard.mjs';
 export {findSettingsControls,expectNoSettingsControls} from './settings-placement.mjs';
 
 export const defaultMatrix = Object.freeze([
   {width:1280,height:900,zoom:1,deviceScaleFactor:1},
   {width:1280,height:900,zoom:2,deviceScaleFactor:1},
   {width:1280,height:900,zoom:4,deviceScaleFactor:1},
-  {width:390,height:844,zoom:1,deviceScaleFactor:1},
+  {width:390,height:844,zoom:1,deviceScaleFactor:1,touch:true},
   {width:1280,height:900,zoom:1,deviceScaleFactor:2},
   {width:1280,height:900,zoom:2,deviceScaleFactor:2},
   {width:1280,height:900,zoom:4,deviceScaleFactor:2},
-  {width:390,height:844,zoom:1,deviceScaleFactor:2},
+  {width:390,height:844,zoom:1,deviceScaleFactor:2,touch:true},
 ]);
 const controlSelector = 'button,input:not([type="hidden"]),select,textarea,a[href],summary,[role="button"],[contenteditable="true"]';
 const observations = new WeakMap();
-export const timeoutPolicy = Object.freeze({baseMs:30_000, actionMs:5_000, perControlOverheadMs:1_000, maximumMs:600_000});
+export const timeoutPolicy = Object.freeze({baseMs:30_000, actionMs:5_000, perControlOverheadMs:1_000, maximumMs:600_000, loadMs:180_000, keyboardMs:180_000});
 
 export async function auditRoute(page, config) {
   const result = {findings:[],resets:[],excluded:[],controls:0};
@@ -32,9 +36,9 @@ export async function auditRoute(page, config) {
   }
 }
 
-async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered, ...overrides}, result) {
-  const options = Object.fromEntries(Object.entries(defaults).map(([key,value]) => [key,overrides[key] ?? value]));
-  for (const key of ['tolerance','errorDistance','minimumIconGap','minimumWasteWidth','tableInset','observationMs']) {
+async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered, touch, ...overrides}, result) {
+  const options = {...Object.fromEntries(Object.entries(defaults).map(([key,value]) => [key,overrides[key] ?? value])),touch:!!touch};
+  for (const key of ['tolerance','errorDistance','minimumIconGap','minimumWasteWidth','tableInset','observationMs','touchTargetMinimum']) {
     if (!Number.isFinite(options[key]) || options[key] < 0) throw new Error(`${key} must be a nonnegative finite number`);
   }
   if (!Number.isInteger(options.repetitions) || options.repetitions < 1) throw new Error('repetitions must be a positive integer');
@@ -100,7 +104,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
       else if (plan.action === 'custom') {
         if (typeof plan.run !== 'function') throw new Error('This control requires a custom interaction run(page, locator, repetition)');
         await plan.run(page,locator,repetition);
-      } else if (plan.action === 'click') await locator.click({noWaitAfter:true});
+      } else if (plan.action === 'click') await (touch ? locator.tap({noWaitAfter:true}) : locator.click({noWaitAfter:true}));
       else throw new Error(`Unknown interaction action: ${plan.action}`);
       await page.waitForTimeout(options.observationMs);
       if (page.url() !== new URL(route,baseURL).href || !await page.locator(selector).count()) {
@@ -117,45 +121,92 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   return result;
 }
 
-export function defineUiChecks(config) {
-  if (!config?.baseURL || !Array.isArray(config.routes) || !config.routes.length) throw new Error('baseURL and a nonempty routes list are required');
-  const matrix = config.matrix ?? defaultMatrix;
+function validateGeometry(matrix) {
   if (!Array.isArray(matrix) || !matrix.length) throw new Error('matrix must be a nonempty array');
   for (const geometry of matrix) {
     if (!geometry || ![geometry.width,geometry.height,geometry.zoom,geometry.deviceScaleFactor].every(value => Number.isFinite(value) && value > 0)) throw new Error('Matrix values must be positive finite numbers');
   }
+}
+
+// Load and keyboard checks run at one geometry per width and input type: 100% zoom at the lowest device scale.
+export function profileGeometries(matrix) {
+  const profiles = new Map();
+  for (const geometry of matrix.filter(candidate => candidate.zoom === 1)) {
+    const key = `${geometry.width}x${geometry.height}${geometry.touch ? ' touch' : ''}`;
+    if (!profiles.has(key) || geometry.deviceScaleFactor < profiles.get(key).deviceScaleFactor) profiles.set(key,geometry);
+  }
+  return profiles.size ? [...profiles.values()] : [matrix[0]];
+}
+
+function contextFor(config, {width,height,zoom,deviceScaleFactor,touch}) {
+  return {...config.contextOptions,viewport:{width:Math.round(width/zoom),height:Math.round(height/zoom)},deviceScaleFactor:deviceScaleFactor*zoom,...(touch ? {hasTouch:true,isMobile:true} : {})};
+}
+
+async function runGenerated({playwright,testInfo,config,geometry,route,timeoutMs,run}) {
+  testInfo.setTimeout(config.timeoutMs ?? Math.max(testInfo.timeout,timeoutMs));
+  const outputDir = join(config.outputDir ?? testInfo.outputPath('ui-checks'), `${testInfo.testId.replace(/[^a-z0-9_-]/gi,'_')}-${testInfo.retry}`);
+  await mkdir(outputDir,{recursive:true});
+  let browser, page, result, failure;
+  try {
+    browser = await playwright.chromium.launch({headless:true, executablePath:config.executablePath});
+    const context = await browser.newContext(contextFor(config,geometry));
+    context.setDefaultTimeout(timeoutPolicy.actionMs);
+    page = await context.newPage();
+    result = await run(page);
+    expect(result.findings,JSON.stringify(result,null,2)).toEqual([]);
+  } catch (error) {
+    failure = error;
+    result = {...(error.uiCheckResult ?? result),error:error.stack ?? String(error)};
+  } finally {
+    try {
+      if (page && !page.isClosed()) {
+        try { await page.screenshot({path:join(outputDir,'page.png'),fullPage:true}); }
+        catch (error) { result = {...result,screenshotError:error.stack ?? String(error)}; failure ??= error; }
+      }
+      await writeFile(join(outputDir,'result.json'),JSON.stringify({route,geometry,...result},null,2));
+      await testInfo.attach('ui-checks',{path:join(outputDir,'result.json'),contentType:'application/json'});
+    } finally { await browser?.close(); }
+  }
+  if (failure) throw failure;
+}
+
+async function retainPartialResult(result, action) {
+  try { return await action(); }
+  catch (error) {
+    const failure = error instanceof Error ? error : new Error(String(error));
+    failure.uiCheckResult = result;
+    throw failure;
+  }
+}
+
+export function defineUiChecks(config) {
+  if (!config?.baseURL || !Array.isArray(config.routes) || !config.routes.length) throw new Error('baseURL and a nonempty routes list are required');
+  const matrix = config.matrix ?? defaultMatrix;
+  validateGeometry(matrix);
   if (config.timeoutMs !== undefined && (!Number.isFinite(config.timeoutMs) || config.timeoutMs <= 0)) throw new Error('timeoutMs must be positive and finite');
   for (const geometry of matrix) {
-    const {width,height,zoom,deviceScaleFactor} = geometry;
-    for (const route of config.routes) test(`ui ${route} ${width}x${height} zoom=${zoom} scale=${deviceScaleFactor}`, async ({playwright},testInfo) => {
-      testInfo.setTimeout(config.timeoutMs ?? Math.max(testInfo.timeout,timeoutPolicy.baseMs));
-      const outputDir = join(config.outputDir ?? testInfo.outputPath('ui-checks'), `${testInfo.testId.replace(/[^a-z0-9_-]/gi,'_')}-${testInfo.retry}`);
-      await mkdir(outputDir,{recursive:true});
-      let browser, page, result, failure;
-      try {
-        browser = await playwright.chromium.launch({headless:true, executablePath:config.executablePath});
-        const context = await browser.newContext({...config.contextOptions,viewport:{width:Math.round(width/zoom),height:Math.round(height/zoom)},deviceScaleFactor:deviceScaleFactor*zoom});
-        context.setDefaultTimeout(timeoutPolicy.actionMs);
-        page = await context.newPage();
-        result = await auditRoute(page,{
-          ...config,route,interactions:config.interactions?.[route],
-          onDiscovered: count => testInfo.setTimeout(config.timeoutMs ?? Math.min(timeoutPolicy.maximumMs,Math.max(testInfo.timeout,timeoutPolicy.baseMs + count * (timeoutPolicy.perControlOverheadMs + (config.repetitions ?? defaults.repetitions) * (config.observationMs ?? defaults.observationMs))))),
-        });
-        expect(result.findings,JSON.stringify(result,null,2)).toEqual([]);
-      } catch (error) {
-        failure = error;
-        result = {...(error.uiCheckResult ?? result),error:error.stack ?? String(error)};
-      } finally {
-        try {
-          if (page && !page.isClosed()) {
-            try { await page.screenshot({path:join(outputDir,'page.png'),fullPage:true}); }
-            catch (error) { result = {...result,screenshotError:error.stack ?? String(error)}; failure ??= error; }
-          }
-          await writeFile(join(outputDir,'result.json'),JSON.stringify({route,geometry,...result},null,2));
-          await testInfo.attach('ui-checks',{path:join(outputDir,'result.json'),contentType:'application/json'});
-        } finally { await browser?.close(); }
-      }
-      if (failure) throw failure;
+    const {width,height,zoom,deviceScaleFactor,touch} = geometry;
+    for (const route of config.routes) test(`ui ${route} ${width}x${height} zoom=${zoom} scale=${deviceScaleFactor}${touch ? ' touch' : ''}`, async ({playwright},testInfo) => {
+      await runGenerated({playwright,testInfo,config,geometry,route,timeoutMs:timeoutPolicy.baseMs,run:page => auditRoute(page,{
+        ...config,route,interactions:config.interactions?.[route],touch,
+        onDiscovered: count => testInfo.setTimeout(config.timeoutMs ?? Math.min(timeoutPolicy.maximumMs,Math.max(testInfo.timeout,timeoutPolicy.baseMs + count * (timeoutPolicy.perControlOverheadMs + (config.repetitions ?? defaults.repetitions) * (config.observationMs ?? defaults.observationMs))))),
+      })});
+    });
+  }
+  const profiles = profileGeometries(matrix);
+  const auditOptions = touch => ({...Object.fromEntries(Object.entries(defaults).map(([key,value]) => [key,config[key] ?? value])),touch:!!touch});
+  if (config.load !== false) {
+    const load = config.load ?? {};
+    for (const geometry of profiles) for (const route of config.routes) test(`load ${route} ${geometry.width}x${geometry.height}${geometry.touch ? ' touch' : ''} ${(load.network ?? loadDefaults.network).name} cache disabled`, async ({playwright},testInfo) => {
+      const result = {findings:[]};
+      await runGenerated({playwright,testInfo,config,geometry,route,timeoutMs:timeoutPolicy.loadMs,run:page => retainPartialResult(result,() => auditLoad(page,{baseURL:config.baseURL,route,setup:config.setup,load,audit:auditOptions(geometry.touch)},result))});
+    });
+  }
+  if (config.keyboard !== false) {
+    const keyboard = config.keyboard ?? {};
+    for (const geometry of profiles) for (const route of config.routes) test(`keyboard ${route} ${geometry.width}x${geometry.height}${geometry.touch ? ' touch' : ''}`, async ({playwright},testInfo) => {
+      const result = {findings:[],resets:[],excluded:[],controls:0};
+      await runGenerated({playwright,testInfo,config,geometry,route,timeoutMs:timeoutPolicy.keyboardMs,run:page => retainPartialResult(result,() => auditKeyboard(page,{baseURL:config.baseURL,route,setup:config.setup,keyboard,result}))});
     });
   }
 }

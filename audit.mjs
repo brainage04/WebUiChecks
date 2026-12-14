@@ -1,6 +1,8 @@
 export const defaults = Object.freeze({
   tolerance: 1, errorDistance: 160, minimumIconGap: 4, maximumColumnWaste: 0.85,
   minimumWasteWidth: 160, tableInset: 24, repetitions: 3, observationMs: 350,
+  // WCAG 2.2 success criterion 2.5.8 Target Size (Minimum), level AA.
+  touchTargetMinimum: 24,
   errorSelector: '[role="alert"],[aria-live="assertive"],[aria-invalid="true"],.error,[data-ui-error]',
   componentSelector: '[data-ui-component],article,fieldset',
 });
@@ -186,6 +188,35 @@ export function inspectPage(options) {
     const baseline = groups.get(key);
     if (baseline && (baseline.length !== spacing.length || baseline.some((value,index) => Math.abs(value - spacing[index]) > options.tolerance))) add('spacing', component, 'Like components have inconsistent padding or title spacing');
     else groups.set(key, spacing);
+  }
+  if (options.touch) {
+    const targetSelector = 'a[href],button,input:not([type="hidden"]),select,textarea,summary,[role="button"],[role="link"],[role="checkbox"],[role="switch"],[tabindex]:not([tabindex^="-"])';
+    const union = boxes => {
+      const left = Math.min(...boxes.map(box => box.left)), top = Math.min(...boxes.map(box => box.top));
+      return {left, top, right: Math.max(...boxes.map(box => box.right)), bottom: Math.max(...boxes.map(box => box.bottom))};
+    };
+    const targets = [];
+    for (const element of document.querySelectorAll(targetSelector)) {
+      if (!visible(element) && !(element instanceof HTMLInputElement && element.labels?.length)) continue;
+      if (ignored(element) || element.matches(':disabled')) continue;
+      if (element.matches('a[href]') && getComputedStyle(element).display === 'inline' && element.parentElement.textContent.trim() !== element.textContent.trim()) continue;
+      const boxes = [rect(element), ...(element instanceof HTMLInputElement ? [...element.labels ?? []].filter(visible).map(rect) : [])].filter(box => box.width && box.height);
+      if (boxes.length) targets.push({element, box: union(boxes)});
+    }
+    const minimum = options.touchTargetMinimum;
+    const small = targets.filter(({box}) => box.right - box.left < minimum || box.bottom - box.top < minimum);
+    const center = ({box}) => ({x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2});
+    const related = (a, b) => a.element.contains(b.element) || b.element.contains(a.element);
+    for (const target of small) {
+      const {x, y} = center(target);
+      const crowded = targets.some(other => {
+        if (other === target || related(target, other)) return false;
+        const dx = Math.max(other.box.left - x, 0, x - other.box.right), dy = Math.max(other.box.top - y, 0, y - other.box.bottom);
+        if (Math.hypot(dx, dy) < minimum / 2) return true;
+        return small.includes(other) && Math.hypot(center(other).x - x, center(other).y - y) < minimum;
+      });
+      if (crowded) add('touch', target.element, `Touch target ${(target.box.right - target.box.left).toFixed(0)}x${(target.box.bottom - target.box.top).toFixed(0)}px is below ${minimum}x${minimum}px and has no free ${minimum}px circle around it`);
+    }
   }
   return findings;
 }

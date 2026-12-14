@@ -1,0 +1,35 @@
+const head = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Fixture</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:16px;font:16px Arial}button{font:inherit;padding:8px 12px}.filler{height:900px;background:#eee}</style></head><body>';
+const imageWidth = 600;
+const imageHeight = 300;
+
+export const loadPages = {
+  'image-shift': {expected: /Layout shifts by/, render: bad => `<h1>Title</h1><img src="/slow.svg" alt="Chart" ${bad ? '' : `width="${imageWidth}" height="${imageHeight}" style="max-width:100%;height:auto"`}><div class="filler">Content below</div>`},
+  'late-banner': {expected: /Layout shifts by/, render: bad => `<div id="slot" style="${bad ? '' : `height:${imageHeight}px`}"></div><div class="filler">Content below</div><script>setTimeout(()=>{const s=document.querySelector('#slot');s.style.height='${imageHeight}px';s.textContent='Banner'},600)</script>`},
+  'missing-resources': {expected: /HTTP 404|Request failed|Uncaught error/, render: bad => `<h1>Title</h1>${bad ? '<img src="/missing.png" alt=""><script src="/missing.js"></script><script>throw new Error("boom")</script>' : ''}<p>Content</p>`},
+};
+
+export const touchPages = {
+  'small-neighbours': {render: bad => `<div>${[1,2,3].map(index => `<button aria-label="Action ${index}" style="width:${bad ? 16 : 44}px;height:${bad ? 16 : 44}px;padding:0;margin:${bad ? 2 : 4}px"></button>`).join('')}</div>`},
+  'isolated-small': {goodOnly: true, render: () => `<button aria-label="Close" style="width:16px;height:16px;padding:0;margin:40px"></button><p>Read the <a href="#x">documentation</a> before starting.</p>`},
+};
+
+export const keyboardPages = {
+  'no-focus-ring': {expected: /no visible focus indicator/, render: bad => `<style>button{outline:none}${bad ? '' : 'button:focus-visible{outline:3px solid #06c;outline-offset:2px}'}</style><button>First</button> <button>Second</button>`},
+  'div-click': {expected: /cannot be reached with the keyboard/, render: bad => bad ? '<div onclick="this.dataset.opened=1" style="cursor:pointer;padding:8px">Open menu</div>' : '<button onclick="this.dataset.opened=1">Open menu</button>'},
+  'tabindex-removed': {expected: /removed from the tab order/, render: bad => `<button ${bad ? 'tabindex="-1"' : ''}>Save</button><button>Cancel</button>`},
+  'positive-tabindex': {expected: /Positive tabindex/, render: bad => `<button ${bad ? 'tabindex="2"' : ''}>Save</button><button>Cancel</button>`},
+  'div-focusable': {expected: /Focusable <div> has no role/, render: bad => bad ? '<div tabindex="0">Menu</div>' : '<div tabindex="0" role="button">Menu</div>'},
+  'unnamed-control': {expected: /no accessible name/, render: bad => `<button ${bad ? '' : 'aria-label="Close"'} style="width:40px;height:40px"><svg width="16" height="16" aria-hidden="true"><rect width="16" height="16"/></svg></button>`},
+  trap: {expected: /Focus is trapped/, render: bad => `<button id="a">A</button><button id="b">B</button><button id="c">C</button>${bad ? `<script>for(const id of ['a','b'])document.getElementById(id).addEventListener('keydown',e=>{if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();document.getElementById(id==='a'?'b':'a').focus()}})</script>` : ''}`},
+  'focus-lost': {expected: /Focus is lost after/, render: bad => `<button>A</button><button ${bad ? 'onfocus="this.remove()"' : ''}>B</button><button>C</button>`},
+  'activation-lost': {expected: /Focus is lost after activating/, render: bad => `<button id="remove" onclick="${bad ? '' : "document.querySelector('#other').focus();"}this.remove()">Remove</button><button id="other">Other</button>`},
+  'dialog-focus': {expected: /opened but focus stayed outside/, render: bad => bad
+    ? `<button id="open" onclick="document.querySelector('#dlg').hidden=false">Open</button><div id="dlg" role="dialog" aria-modal="true" aria-label="Settings" hidden style="border:1px solid;padding:16px"><button id="done" onclick="document.querySelector('#dlg').hidden=true">Done</button></div>`
+    : `<button id="open" onclick="document.querySelector('#dlg').showModal()">Open</button><dialog id="dlg" aria-label="Settings"><button id="done" onclick="this.closest('dialog').close()">Done</button></dialog>`},
+  disclosure: {expected: /Disclosure does not toggle/, render: bad => `<details><summary ${bad ? 'onclick="event.preventDefault()"' : ''}>More</summary><p>Details</p></details>`},
+  obscured: {expected: /covered by/, render: bad => `<button>First</button>${bad ? '<div style="position:fixed;inset:0;background:rgba(255,255,255,.01)"></div>' : ''}`},
+};
+
+export function page(body) { return `${head}${body}</body></html>`; }
+export const slowImageDelayMs = 3000;
+export const slowImage = `<svg xmlns="http://www.w3.org/2000/svg" width="${imageWidth}" height="${imageHeight}"><rect width="${imageWidth}" height="${imageHeight}" fill="#69c"/></svg>`;

@@ -7,7 +7,7 @@ A framework-agnostic Playwright kit for local or CI dev servers. It writes local
 Install `@playwright/test` and this private Git dependency in your app's development dependencies:
 
 ```sh
-npm install --save-dev @playwright/test git+https://github.com/brainage04/web-ui-checks.git
+npm install --save-dev @playwright/test git+https://github.com/brainage04/WebUiChecks.git
 ```
 
 Create `tests/ui.spec.mjs`:
@@ -40,9 +40,31 @@ Run the same command in CI after starting the test server. Preserve `test-result
 | Alignment and wasted width | Table columns share rendered alignment edges and normalized CSS alignment. Numeric columns align right unless `data-ui-align` declares an alternative. Logical columns respect spans. List items share edges. Excessive unused column width and table inset fail | `maximumColumnWaste`, `minimumWasteWidth`, `tableInset` |
 | Spacing | Like component groups share padding, title offsets and title-to-content gaps. Icons have space from adjacent labels, including wrapped icons and labels | `componentSelector`, `minimumIconGap` |
 | Text | Horizontal overflow, clipped vertical content, multiline buttons and single-word final lines fail | `tolerance` |
+| Touch targets | In touch geometries, controls smaller than `touchTargetMinimum` CSS pixels (WCAG 2.2 criterion 2.5.8, 24) fail when another target lies within a 24 px circle around them. Inline links inside text are exempt | `touchTargetMinimum` |
+| Load shift | Every route loads on the DevTools 3G preset with the cache disabled, at desktop and phone size. Cumulative Layout Shift above `load.shiftThreshold` (0.1) fails and names the moved elements | `load` |
+| Load errors | The same loads fail on failed requests, HTTP 4xx/5xx responses, uncaught errors and console errors | `load` |
+| Keyboard | Tab walks the page. Focus lost, trapped, skipped, covered, outside the viewport or without a visible indicator fails, as do click targets without a keyboard path, positive `tabindex`, role-less focusable elements and controls with no accessible name. Each button, summary and popup trigger is then activated with Enter: focus loss, dialogs that do not take or return focus, modals that Tab leaves or Escape does not close, and disclosures that do not toggle fail | `keyboard` |
 | Reflow | All checks run in eight desktop/phone, zoom and density combinations | `matrix` |
 
 Defaults live in `audit.mjs` and `index.mjs`. The default matrix combines desktop 1280 × 900 at 100%, 200% and 400% with phone 390 × 844, each at device scale 1 and 2. Zoom is a reflow emulation: viewport CSS dimensions divide by the zoom factor, and device scale multiplies by it. It does not manipulate browser chrome zoom. It exercises the corresponding available CSS space and pixel density, rather than browser zoom-specific APIs or resolution media queries.
+
+## Touch, load and keyboard
+
+Phone geometries in the default matrix set `touch: true`. Their browser context uses `hasTouch` and `isMobile`, automatic click interactions use `tap`, and the touch-target check runs. Add `touch: true` to your own matrix entries to get the same.
+
+`defineUiChecks` also registers a `load` test and a `keyboard` test for each route at every matrix geometry with zoom 1, at the lowest device scale for its width. Configure or disable them:
+
+```js
+defineUiChecks({
+  baseURL, routes,
+  load: {settleMs: 1500, shiftThreshold: 0.1},   // or false
+  keyboard: {maximumActivations: 40},            // or false
+});
+```
+
+The load test uses `network: network3G` by default (latency 2000 ms, 400 kbit/s down and up, the Chrome DevTools "3G" preset in `front_end/core/sdk/NetworkManager.ts`). It disables the cache through the DevTools protocol, scrolls the page to trigger lazy content, waits `settleMs` and reads `layout-shift` entries. The score is the largest session window. It ignores `hadRecentInput` because Chromium sets that flag for every shift in an `isMobile` context even when no input happened. Chromium applies the throttle to the local server too, so each load takes at least a few seconds. Loads of pages with large resources need a higher `loadTimeoutMs`.
+
+The keyboard test presses Tab from the top of the page. It needs real focusable elements: it does not guess at JavaScript click handlers, except that an element with `cursor: pointer` and no focusable ancestor or descendant is reported. The focus indicator check screenshots the focused control and the same control after `blur()`. The two must differ within `ringPadding` pixels. Use `setup` to open menus or dialogs that the tab pass must cover. Activation presses Enter on real controls, so run it against a disposable instance.
 
 ## Settings placement
 
@@ -97,6 +119,8 @@ Each generated test writes `result.json` even when an action, context setup or s
 Shift and error findings include `interactionSelector` for the causing control and `elapsedMs` since that control's observation began.
 
 ## Fixture evidence
+
+`tests/interaction.test.mjs` adds bad/good pairs for load shift (late image, late banner), load errors, touch targets and twelve keyboard cases, and asserts that the 3G throttle applies and that touch contexts activate controls with a tap.
 
 `npm test` serves seven independent bad/good page pairs from `tests/fixtures.mjs` across the full matrix, covering the six complaint categories with a separate icon-label pair. Each bad page must produce its expected finding, and each good page must have no findings. The responsive bad page fails only where its fixed width exceeds the available CSS viewport. Thirteen isolated regression fixtures cover ordinary app structures. Public Playwright consumer tests cover configuration, larger forms, failure reports and browser cleanup. `test-results/fixtures.json` records every fixture finding and geometry. `test-results/consumers` contains the public runner logs, JSON and captures.
 

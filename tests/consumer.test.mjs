@@ -16,6 +16,7 @@ let server,baseURL;
 before(async () => {
   server = createServer((request,response) => {
     response.setHeader('content-type','text/html');
+    if (request.url === '/clean') { response.end('<!doctype html><title>Clean</title><button id="save" style="width:80px;height:30px">Save</button>'); return; }
     response.end(`<!doctype html><style>button{width:80px;height:30px}body{margin:8px}</style>${request.url === '/many' ? Array.from({length:manyControlCount},(_,index) => `<button id="b${index}">Save</button>`).join('') : '<div style="width:30px;overflow:hidden;white-space:nowrap">A long clipped status</div><button id="save">Save</button>'}`);
   });
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
@@ -44,7 +45,7 @@ async function runConsumer(name,source) {
 }
 const header = `import {defineUiChecks} from ${JSON.stringify(kit)};\n`;
 function config(name,extra) {
-  return `defineUiChecks({baseURL:${JSON.stringify(baseURL)},routes:['/many'],matrix:[{width:1280,height:900,zoom:1,deviceScaleFactor:1}],executablePath:process.env.CHROMIUM_PATH,outputDir:${JSON.stringify(join(root,name,'artifacts'))},${extra}});`;
+  return `defineUiChecks({baseURL:${JSON.stringify(baseURL)},routes:['/many'],matrix:[{width:1280,height:900,zoom:1,deviceScaleFactor:1}],load:false,keyboard:false,executablePath:process.env.CHROMIUM_PATH,outputDir:${JSON.stringify(join(root,name,'artifacts'))},${extra}});`;
 }
 
 test('empty matrix rejects configuration before registering zero tests', () => {
@@ -87,4 +88,14 @@ test('public runner closes launched Chromium when context creation fails', async
   assert.match(result.output,/browser cleanup checked/);
   assert.equal(result.reports.length,1,result.output);
   assert.match(result.reports[0].error,/missing-state/);
+});
+
+test('default registration also runs the load and keyboard checks', async () => {
+  const name = 'defaults';
+  const source = header + `defineUiChecks({baseURL:${JSON.stringify(baseURL)},routes:['/clean'],matrix:[{width:1280,height:900,zoom:1,deviceScaleFactor:1}],executablePath:process.env.CHROMIUM_PATH,outputDir:${JSON.stringify(join(root,name,'artifacts'))},load:{settleMs:200,scrollStepMs:50}});`;
+  const result = await runConsumer(name,source);
+  assert.equal(result.code,0,result.output);
+  assert.equal(result.reports.length,3,result.output);
+  assert.ok(result.reports.some(report => report.network === '3g'),'load report is missing');
+  assert.ok(result.reports.some(report => report.keyboard?.stops.length === 1),'keyboard report is missing');
 });
