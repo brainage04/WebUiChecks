@@ -75,25 +75,27 @@ export function readFocus() {
 
 const popupSelectors = Object.freeze({
   menu: '[role="menu"]',
-  listbox: '[role="listbox"],select[multiple],select[size]:not([size="1"])',
+  listbox: '[role="listbox"],select',
   tree: '[role="tree"]',
   grid: '[role="grid"]',
   dialog: '[role="dialog"],[role="alertdialog"],dialog[open]',
 });
 
-export function readPopups([key, selector]) {
+export function readPopups([key, selector, reuseScope, scope]) {
   const control = document.querySelector(`[data-ui-kbd="${key}"]`);
-  const controlled = control?.getAttribute('aria-controls')?.split(/\s+/);
+  const controlled = reuseScope ? scope : control?.getAttribute('aria-controls')?.split(/\s+/) ?? null;
   const popups = [];
   if (selector) {
-    document.querySelectorAll(selector).forEach((element, index) => {
-      if (controlled && !controlled.includes(element.id)) return;
-      if (!element.checkVisibility({opacityProperty: true, visibilityProperty: true})) return;
-      if (!element.hasAttribute('data-ui-popup')) element.setAttribute('data-ui-popup', String(index));
-      popups.push(`${element.tagName}#${element.getAttribute('data-ui-popup')}`);
-    });
+    for (const element of document.querySelectorAll(selector)) {
+      if (element.matches('select') && !(element.multiple || element.size > 1)) continue;
+      if (controlled && !controlled.includes(element.id)) continue;
+      if (!element.checkVisibility({opacityProperty: true, visibilityProperty: true})) continue;
+      window.__uiPopupCount ??= 0;
+      if (!element.hasAttribute('data-ui-popup')) element.setAttribute('data-ui-popup', String(window.__uiPopupCount++));
+      popups.push(element.getAttribute('data-ui-popup'));
+    }
   }
-  return {popups, expanded: control?.getAttribute('aria-expanded') ?? null};
+  return {popups, controlled, expanded: control?.getAttribute('aria-expanded') ?? null};
 }
 
 export function readDialogs() {
@@ -214,7 +216,7 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, resu
     result.keyboard.activated.push(description);
     if (page.url() !== url) continue;
     const after = await page.evaluate(readDialogs);
-    const popupAfter = await page.evaluate(readPopups, [key, popupSelector]);
+    const popupAfter = await page.evaluate(readPopups, [key, popupSelector, true, popupBefore.controlled]);
     const popupOpened = popupAfter.popups.some(popup => !popupBefore.popups.includes(popup));
     const popupClosed = popupBefore.popups.some(popup => !popupAfter.popups.includes(popup));
     if (popupSelector && !popupOpened && !popupClosed) {

@@ -27,6 +27,11 @@ before(async () => {
       response.end(wrap('<a href="#main" style="position:fixed;top:0.5rem;left:0.5rem;transform:translateY(-150%)">Skip to content</a><main id="main"><button style="width:80px;height:44px">Go</button></main>'));
       return;
     }
+    if (request.url === '/scrolled') {
+      response.setHeader('content-type', 'text/html');
+      response.end(wrap('<button id="top" style="width:80px;height:44px">Top</button><div style="height:3000px">Spacer</div><button id="bottom" style="width:80px;height:44px">Bottom</button>'));
+      return;
+    }
     if (request.url === '/tap') {
       response.setHeader('content-type', 'text/html');
       response.end(wrap('<button id="b" onpointerdown="this.dataset.pointer=event.pointerType" onclick="this.dataset.clicked=1" style="width:60px;height:44px">Tap</button>'));
@@ -122,4 +127,11 @@ test('a skip link positioned above the page is left to the keyboard pass', async
   assert.deepEqual(result.findings, []);
   assert.equal(result.controls, 1);
   assert.equal(result.excluded.length, 1);
+});
+
+test('controls above the viewport after setup scrolls are still exercised', async () => {
+  const setup = page => page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const result = await withPage(desktop, page => auditRoute(page, {baseURL, route: '/scrolled', setup, observationMs: 50, repetitions: 1}));
+  assert.equal(result.controls, 2);
+  assert.deepEqual(result.excluded, []);
 });

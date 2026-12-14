@@ -61,7 +61,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
     index, tag:element.tagName,type:element.type, editable:element.isContentEditable,
     overrideIndex:overrides.findIndex(selector => element.matches(selector)),
     ignored:!!element.closest('[data-ui-check-ignore]'),
-    offPage:(rect => rect.right <= 0 || rect.bottom <= 0)(element.getBoundingClientRect()),
+    offPage:(rect => rect.right + scrollX <= 0 || rect.bottom + scrollY <= 0)(element.getBoundingClientRect()),
   })), (interactions ?? []).map(plan => plan.selector));
   const inputValues = {number:'1',date:'2026-01-01',time:'12:00',month:'2026-01',week:'2026-W01','datetime-local':'2026-01-01T12:00',email:'ui@example.invalid',url:'https://example.invalid'};
   const plans = [];
