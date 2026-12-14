@@ -99,3 +99,12 @@ test('default registration also runs the load and keyboard checks', async () => 
   assert.ok(result.reports.some(report => report.network === '3g'),'load report is missing');
   assert.ok(result.reports.some(report => report.keyboard?.stops.length === 1),'keyboard report is missing');
 });
+
+test('a zoom-only matrix registers the layout check alone when load and keyboard are disabled', async () => {
+  const source = header + `defineUiChecks({baseURL:${JSON.stringify(baseURL)},routes:['/clean'],matrix:[{width:1280,height:900,zoom:2,deviceScaleFactor:1}],load:false,keyboard:false,executablePath:process.env.CHROMIUM_PATH,outputDir:${JSON.stringify(join(root,'zoomonly','artifacts'))}});`;
+  const result = await runConsumer('zoomonly',source);
+  assert.equal(result.code,0,result.output);
+  assert.equal(result.reports.length,1,result.output);
+  assert.equal(result.reports[0].network,undefined);
+  assert.equal(result.reports[0].keyboard,undefined);
+});

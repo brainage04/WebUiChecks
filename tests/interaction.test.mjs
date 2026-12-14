@@ -110,5 +110,4 @@ for (const [name, contract] of Object.entries(keyboardPages)) {
 test('load and keyboard checks reject a matrix without a zoom 1 geometry before registering tests', () => {
   const zoomed = [{width: 1280, height: 900, zoom: 2, deviceScaleFactor: 1}];
   assert.throws(() => defineUiChecks({baseURL, routes: ['/'], matrix: zoomed}), /zoom 1/);
-  assert.throws(() => defineUiChecks({baseURL, routes: ['/'], matrix: zoomed, load: false, keyboard: false}), error => !/zoom 1/.test(error.message));
 });

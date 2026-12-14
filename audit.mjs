@@ -197,10 +197,11 @@ export function inspectPage(options) {
     };
     const inSentence = link => {
       const flow = element => { let block = element; while (block && getComputedStyle(block).display.startsWith('inline')) block = block.parentElement; return block; };
+      const rendered = node => { const range = document.createRange(); range.selectNodeContents(node); return range.getClientRects().length > 0 && getComputedStyle(node.parentElement).visibility !== 'hidden'; };
       const block = flow(link.parentElement);
       const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (node.textContent.trim() && !node.parentElement.closest(targetSelector) && flow(node.parentElement) === block) return true;
+        if (node.textContent.trim() && !node.parentElement.closest(targetSelector) && flow(node.parentElement) === block && rendered(node)) return true;
       }
       return false;
     };

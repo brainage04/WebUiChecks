@@ -73,12 +73,18 @@ export function readFocus() {
   };
 }
 
-export function readPopups(key) {
+const popupSelectors = Object.freeze({
+  menu: '[role="menu"]',
+  listbox: '[role="listbox"]',
+  tree: '[role="tree"]',
+  grid: '[role="grid"]',
+  dialog: '[role="dialog"],[role="alertdialog"],dialog[open]',
+});
+
+export function readPopups([key, selector]) {
   const control = document.querySelector(`[data-ui-kbd="${key}"]`);
   const visible = element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden';
-  const popups = [...document.querySelectorAll('[role="menu"],[role="listbox"],[role="tree"],[role="grid"],[role="dialog"],[role="alertdialog"],dialog[open],[popover]:popover-open')].filter(visible).length;
-  const controlled = !!control?.getAttribute('aria-controls')?.split(/\s+/).some(id => { const target = document.getElementById(id); return target && visible(target); });
-  return {popups, controlled, expanded: control?.getAttribute('aria-expanded') ?? null};
+  return {popups: selector ? [...document.querySelectorAll(selector)].filter(visible).length : 0, expanded: control?.getAttribute('aria-expanded') ?? null};
 }
 
 export function readDialogs() {
@@ -192,16 +198,17 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, resu
     const before = await page.evaluate(readDialogs);
     const detailsBefore = await detailsOpen();
     const advertised = await control.getAttribute('aria-haspopup');
-    const popupBefore = await page.evaluate(readPopups, key);
+    const popupSelector = advertised === null || advertised === 'false' ? undefined : popupSelectors[advertised === 'true' ? 'menu' : advertised];
+    const popupBefore = await page.evaluate(readPopups, [key, popupSelector]);
     await page.keyboard.press('Enter');
     await page.waitForTimeout(options.activationMs);
     result.keyboard.activated.push(description);
     if (page.url() !== url) continue;
     const after = await page.evaluate(readDialogs);
-    const popupAfter = await page.evaluate(readPopups, key);
-    const popupOpened = popupAfter.popups > popupBefore.popups || (popupAfter.controlled && !popupBefore.controlled);
-    if (advertised !== null && advertised !== 'false' && !popupOpened) {
-      findings.push({check: 'keyboard', selector: description, message: `aria-haspopup="${advertised}" but Enter opens no popup`});
+    const popupAfter = await page.evaluate(readPopups, [key, popupSelector]);
+    const popupOpened = popupAfter.popups > popupBefore.popups;
+    if (popupSelector && popupAfter.popups === popupBefore.popups) {
+      findings.push({check: 'keyboard', selector: description, message: `aria-haspopup="${advertised}" but Enter neither opens nor closes a visible ${advertised === 'true' ? 'menu' : advertised}`});
     }
     if (popupBefore.expanded !== null && popupAfter.expanded === popupBefore.expanded) {
       findings.push({check: 'keyboard', selector: description, message: `aria-expanded stays "${popupBefore.expanded}" when Enter is pressed`});
@@ -236,7 +243,7 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, resu
         findings.push({check: 'keyboard', selector: description, message: 'Focus does not return to the control that opened the dialog'});
       }
     }
-    if (!opened.length && advertised !== null && advertised !== 'false' && popupOpened && popupAfter.expanded === 'true' && await control.count()) {
+    if (!opened.length && popupOpened && popupAfter.expanded === 'true' && await control.count()) {
       await page.keyboard.press('Escape');
       await page.waitForTimeout(options.activationMs);
       if (await control.getAttribute('aria-expanded') === 'true') findings.push({check: 'keyboard', selector: description, message: 'Escape does not close the popup'});
