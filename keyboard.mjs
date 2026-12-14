@@ -4,6 +4,8 @@ export const keyboardDefaults = Object.freeze({
   activationMs: 250,
   extraTabs: 5,
   maximumActivations: 40,
+  scrollSettleMs: 100,
+  scrollSettleChecks: 10,
 });
 
 const marker = 'data-ui-kbd';
@@ -71,6 +73,14 @@ export function readFocus() {
   };
 }
 
+export function readPopups(key) {
+  const control = document.querySelector(`[data-ui-kbd="${key}"]`);
+  const visible = element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden';
+  const popups = [...document.querySelectorAll('[role="menu"],[role="listbox"],[role="tree"],[role="grid"],[role="dialog"],[role="alertdialog"],dialog[open],[popover]:popover-open')].filter(visible).length;
+  const controlled = !!control?.getAttribute('aria-controls')?.split(/\s+/).some(id => { const target = document.getElementById(id); return target && visible(target); });
+  return {popups, controlled, expanded: control?.getAttribute('aria-expanded') ?? null};
+}
+
 export function readDialogs() {
   const dialogs = [...document.querySelectorAll('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]')].filter(element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden');
   const active = document.activeElement;
@@ -111,10 +121,20 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, resu
   const seen = new Set();
   let previous;
   let lost = 0;
+  let inheritedFocus = !(await page.evaluate(readFocus)).body;
   const limit = info.tabbable.length + options.extraTabs;
   for (let press = 0; press < limit + lost; press++) {
     await page.keyboard.press('Tab');
-    const state = await page.evaluate(readFocus);
+    let state = await page.evaluate(readFocus);
+    for (let wait = 0; wait < options.scrollSettleChecks && !state.body && (!state.visible || !state.inViewport); wait++) {
+      await page.waitForTimeout(options.scrollSettleMs);
+      state = await page.evaluate(readFocus);
+    }
+    if (state.body && inheritedFocus && !seen.size) {
+      inheritedFocus = false;
+      lost--;
+      continue;
+    }
     if (state.body) {
       if (seen.size >= expected.size) break;
       findings.push({check: 'keyboard', selector: previous ?? 'document', message: `Focus is lost after ${previous ?? 'the start of the page'}: Tab moved focus to the page body before ${expected.size - seen.size} control(s) were reached`});
@@ -171,13 +191,21 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, resu
     const url = page.url();
     const before = await page.evaluate(readDialogs);
     const detailsBefore = await detailsOpen();
-    const popup = await control.getAttribute('aria-haspopup') !== null;
-    const expandedBefore = await control.getAttribute('aria-expanded');
+    const advertised = await control.getAttribute('aria-haspopup');
+    const popupBefore = await page.evaluate(readPopups, key);
     await page.keyboard.press('Enter');
     await page.waitForTimeout(options.activationMs);
     result.keyboard.activated.push(description);
     if (page.url() !== url) continue;
     const after = await page.evaluate(readDialogs);
+    const popupAfter = await page.evaluate(readPopups, key);
+    const popupOpened = popupAfter.popups > popupBefore.popups || (popupAfter.controlled && !popupBefore.controlled);
+    if (advertised !== null && advertised !== 'false' && !popupOpened) {
+      findings.push({check: 'keyboard', selector: description, message: `aria-haspopup="${advertised}" but Enter opens no popup`});
+    }
+    if (popupBefore.expanded !== null && popupAfter.expanded === popupBefore.expanded) {
+      findings.push({check: 'keyboard', selector: description, message: `aria-expanded stays "${popupBefore.expanded}" when Enter is pressed`});
+    }
     const opened = after.dialogs.filter(dialog => !before.dialogs.some(old => old.selector === dialog.selector));
     if (detailsBefore !== undefined && await control.count() && await detailsOpen() === detailsBefore) {
       findings.push({check: 'keyboard', selector: description, message: 'Disclosure does not toggle when Enter is pressed'});
@@ -208,9 +236,7 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, resu
         findings.push({check: 'keyboard', selector: description, message: 'Focus does not return to the control that opened the dialog'});
       }
     }
-    if (expandedBefore !== null && await control.count() && await control.getAttribute('aria-expanded') === expandedBefore) {
-      findings.push({check: 'keyboard', selector: description, message: `aria-expanded stays "${expandedBefore}" when Enter is pressed`});
-    } else if (popup && await control.count() && await control.getAttribute('aria-expanded') === 'true') {
+    if (!opened.length && advertised !== null && advertised !== 'false' && popupOpened && popupAfter.expanded === 'true' && await control.count()) {
       await page.keyboard.press('Escape');
       await page.waitForTimeout(options.activationMs);
       if (await control.getAttribute('aria-expanded') === 'true') findings.push({check: 'keyboard', selector: description, message: 'Escape does not close the popup'});

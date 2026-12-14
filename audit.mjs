@@ -196,11 +196,11 @@ export function inspectPage(options) {
       return {left, top, right: Math.max(...boxes.map(box => box.right)), bottom: Math.max(...boxes.map(box => box.bottom))};
     };
     const inSentence = link => {
-      let block = link.parentElement;
-      while (block && getComputedStyle(block).display.startsWith('inline')) block = block.parentElement;
+      const flow = element => { let block = element; while (block && getComputedStyle(block).display.startsWith('inline')) block = block.parentElement; return block; };
+      const block = flow(link.parentElement);
       const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (node.textContent.trim() && !node.parentElement.closest(targetSelector)) return true;
+        if (node.textContent.trim() && !node.parentElement.closest(targetSelector) && flow(node.parentElement) === block) return true;
       }
       return false;
     };

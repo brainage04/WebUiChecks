@@ -65,9 +65,9 @@ test('session window shift sums entries within one window', () => {
 
 for (const [name, contract] of Object.entries(loadPages)) {
   test(`load ${name}: bad fails and good passes on throttled 3G, mobile and desktop`, async () => {
-    for (const geometry of contract.shift ? [phone, desktop] : [desktop]) {
+    for (const geometry of [phone, desktop]) {
       for (const variant of ['bad', 'good']) {
-        const result = await withPage(geometry, page => auditLoad(page, {baseURL, route: `/load/${name}/${variant}`, load: loadOptions, audit: audit(!!geometry.touch)}, {findings: []}));
+        const result = await withPage(geometry, page => auditLoad(page, {baseURL, route: `/load/${name}/${variant}`, setup: contract.setup, load: loadOptions, audit: audit(!!geometry.touch)}, {findings: []}));
         assert.ok(result.loadMs >= minimumThrottledLoadMs, `${name} ${variant} loaded in ${result.loadMs} ms, so ${network3G.name} throttling did not apply`);
         if (variant === 'bad') assert.ok(result.findings.some(finding => contract.expected.test(finding.message)), `${name} bad at ${geometry.width}: ${JSON.stringify(result.layoutShift)}`);
         else assert.deepEqual(result.findings, [], `${name} good at ${geometry.width}`);
@@ -100,7 +100,7 @@ for (const [name, contract] of Object.entries(keyboardPages)) {
   test(`keyboard ${name}: bad fails and good passes`, async () => {
     for (const variant of contract.goodOnly ? ['good'] : ['bad', 'good']) {
       const result = {findings: [], resets: [], excluded: [], controls: 0};
-      await withPage(desktop, page => auditKeyboard(page, {baseURL, route: `/kb/${name}/${variant}`, keyboard: {activationMs: 100}, result}));
+      await withPage(desktop, page => auditKeyboard(page, {baseURL, route: `/kb/${name}/${variant}`, setup: contract.setup, keyboard: {activationMs: 100}, result}));
       if (variant === 'bad') assert.ok(result.findings.some(finding => contract.expected.test(finding.message)), `${name} bad: ${JSON.stringify(result.findings)}`);
       else assert.deepEqual(result.findings, [], `${name} good: ${JSON.stringify(result)}`);
     }
@@ -108,5 +108,7 @@ for (const [name, contract] of Object.entries(keyboardPages)) {
 }
 
 test('load and keyboard checks reject a matrix without a zoom 1 geometry before registering tests', () => {
-  assert.throws(() => defineUiChecks({baseURL, routes: ['/'], matrix: [{width: 1280, height: 900, zoom: 2, deviceScaleFactor: 1}]}), /zoom 1/);
+  const zoomed = [{width: 1280, height: 900, zoom: 2, deviceScaleFactor: 1}];
+  assert.throws(() => defineUiChecks({baseURL, routes: ['/'], matrix: zoomed}), /zoom 1/);
+  assert.throws(() => defineUiChecks({baseURL, routes: ['/'], matrix: zoomed, load: false, keyboard: false}), error => !/zoom 1/.test(error.message));
 });

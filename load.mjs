@@ -16,7 +16,6 @@ export const loadDefaults = Object.freeze({
   loadTimeoutMs: 120_000,
 });
 
-// Serialized into every document before its scripts run.
 function observeShifts() {
   const describe = node => {
     if (!node) return 'unknown';
