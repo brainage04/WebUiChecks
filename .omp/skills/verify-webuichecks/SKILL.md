@@ -7,14 +7,15 @@ description: Verify WebUiChecks Playwright reports when an interaction or screen
 
 ## Doctor
 
-Run `nomad-heavy --status` and `test -f tests/consumer.test.mjs` from a fresh checkout. Require an eligible node with Chrome and cached npm dependencies. Repeat after failures.
+Run `nomad-heavy --status`, `test ! -e test-results/consumers` and `test -f tests/consumer.test.mjs` from a fresh checkout. Require an eligible node with Nix and npm. Repeat after failures.
 
 ## Launch
 
 ```bash
-proof=~/agent-work/ui-prompts-5654/verify/WebUiChecks
-mkdir -p "$proof"
-nomad-heavy --mem 2G --checkout "$PWD" --fetch test-results/consumers -- bash -ec 'npm ci --offline --no-audit --no-fund; export CHROMIUM_PATH=$(command -v google-chrome-stable); test -x "$CHROMIUM_PATH"; node --test --test-name-pattern="public runner retains" tests/consumer.test.mjs' >"$proof/run.log" 2>&1
+root=~/agent-work/"${TASK:?set TASK to the task name}"/verify/WebUiChecks
+mkdir -p "$root"
+proof=$(mktemp -d "$root/text-action-capture.XXXXXX")
+nomad-heavy --mem 3G --checkout "$PWD" --fetch test-results/consumers -- bash -ec 'npm ci --ignore-scripts --no-audit --no-fund; nix shell nixpkgs#chromium -c bash -ec "export CHROMIUM_PATH=\$(command -v chromium); node --test --test-name-pattern=\"public runner retains\" tests/consumer.test.mjs"' >"$proof/run.log" 2>&1
 ```
 
 Look for `public runner retains partial findings` and `pass 1`. The consumer starts a loopback server on a free port.
