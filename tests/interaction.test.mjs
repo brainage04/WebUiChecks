@@ -29,7 +29,7 @@ before(async () => {
     }
     if (request.url === '/scrolled') {
       response.setHeader('content-type', 'text/html');
-      response.end(wrap('<button id="top" style="width:80px;height:44px">Top</button><div style="height:3000px">Spacer</div><button id="bottom" style="width:80px;height:44px">Bottom</button>'));
+      response.end(wrap('<a href="#top" style="position:fixed;top:0.5rem;left:0.5rem;transform:translateY(-150%)">Skip</a><button id="top" style="width:80px;height:44px">Top</button><div style="height:3000px">Spacer</div><button id="bottom" style="width:80px;height:44px">Bottom</button>'));
       return;
     }
     if (request.url === '/tap') {
@@ -133,5 +133,5 @@ test('controls above the viewport after setup scrolls are still exercised', asyn
   const setup = page => page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   const result = await withPage(desktop, page => auditRoute(page, {baseURL, route: '/scrolled', setup, observationMs: 50, repetitions: 1}));
   assert.equal(result.controls, 2);
-  assert.deepEqual(result.excluded, []);
+  assert.equal(result.excluded.length, 1);
 });
