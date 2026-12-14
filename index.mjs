@@ -63,7 +63,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
     ignored:!!element.closest('[data-ui-check-ignore]'),
     offPage:(rect => {
       let pinned = false;
-      for (let current = element; current && !pinned; current = current.parentElement) pinned = ['fixed', 'sticky'].includes(getComputedStyle(current).position);
+      for (let current = element; current && !pinned; current = current.parentElement) pinned = getComputedStyle(current).position === 'fixed';
       const left = pinned ? 0 : -scrollX;
       const top = pinned ? 0 : -scrollY;
       return rect.right <= left || rect.bottom <= top;
