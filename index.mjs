@@ -49,25 +49,45 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   const {findings,resets,excluded} = result;
   if (!observations.has(page)) await page.exposeFunction('__webUiCheckReport',finding => observations.get(page)?.push(finding));
   observations.set(page,findings);
-  const load = async () => {
-    await page.goto(new URL(route,baseURL).href);
-    await setup?.(page,route);
+  const load = async (path = route) => {
+    await page.goto(new URL(path,baseURL).href);
+    await setup?.(page,path);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
   };
+  let shared;
+  const first = overrides.routes?.[0];
+  if (overrides.ux && first && first !== route) {
+    await load(first);
+    const {width,roles,categories,legends} = await auditUx(page,options);
+    shared = {width,roles,categories,legends,geometry:{}};
+  }
   await load();
+  const source = page.url();
   for (const plan of interactions ?? []) {
     if (await page.locator(plan.selector).count() !== 1) throw new Error(`Interaction must match exactly one control: ${plan.selector}`);
   }
   const inspect = async () => {
     findings.push(...await page.evaluate(inspectPage,options));
     if (overrides.ux) {
-      const {findings:issues,excluded:skipped,...measurements} = await auditUx(page,{...options,reference:result.ux});
+      const reference = page.url() === source ? result.ux ?? shared : undefined;
+      const {findings:issues,excluded:skipped,...measurements} = await auditUx(page,{...options,reference});
       findings.push(...issues);
       excluded.push(...skipped);
       result.ux ??= measurements;
     }
   };
   await inspect();
+  if (result.ux && Object.keys(result.ux.geometry).length) {
+    const {width,height} = result.ux;
+    try {
+      await page.setViewportSize({width:width+1,height});
+      const adjacent = await auditUx(page,{...options,reference:result.ux});
+      findings.push(...adjacent.findings.filter(issue => issue.check === 'jump' || issue.check === 'vanished'));
+      for (const key of Object.keys(adjacent.geometry)) {
+        if (!Object.hasOwn(result.ux.geometry,key)) findings.push({check:'vanished',selector:`[data-ui-measure="${key}"]`,message:`No visible box at ${width}px`});
+      }
+    } finally { await page.setViewportSize({width,height}); }
+  }
   const selectors = [controlSelector,...(interactions ?? []).map(plan => plan.selector)].join(',');
   const discovered = await page.locator(selectors).evaluateAll((elements, overrides) => elements.map((element,index) => ({
     index, tag:element.tagName,type:element.type, editable:element.isContentEditable,

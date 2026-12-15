@@ -194,6 +194,19 @@ test('pointer samples distinguish stable feedback from movement and missing pres
   } finally { await page.close(); }
 });
 const baseURL = 'http://fixture.invalid/';
+test('route UX compares shared roles but keeps width measurements local', async () => {
+  const page = await browser.newPage({viewport:{width:320,height:640}});
+  try {
+    await page.route(`${baseURL}**`,route => route.fulfill({contentType:'text/html',body:fixture(
+      route.request().url() === baseURL ? '<article data-ui-component="card" data-ui-measure="home">Home</article>' :
+        '<style>article{padding:12px}@media(min-width:321px){article{font-size:24px}}</style><article data-ui-component="card" data-ui-measure="details">Details</article>'
+    )}));
+    const result = await auditRoute(page,{baseURL,route:'/details',routes:['/','/details'],ux:true});
+    assert.deepEqual(checks(result),['jump','role-style']);
+    assert.equal(page.viewportSize().width,320);
+  } finally { await page.close(); }
+});
+
 test('route UX opt-in inspects popups after an interaction', async () => {
   const page = await browser.newPage();
   try {

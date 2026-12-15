@@ -3,6 +3,7 @@ export const defaults = Object.freeze({
   minimumWasteWidth: 160, tableInset: 24, repetitions: 3, observationMs: 350,
   // WCAG 2.2 success criterion 2.5.8 Target Size (Minimum), level AA.
   touchTargetMinimum: 24,
+  uxTargetMinimum: 44,
   // Visually hidden text (the .sr-only pattern) is one pixel square and clipped on purpose.
   visuallyHiddenSize: 1,
   errorSelector: '[role="alert"],[aria-live="assertive"],[aria-invalid="true"],.error,[data-ui-error]',

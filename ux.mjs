@@ -1,8 +1,9 @@
 import {defaults} from './audit.mjs';
 
-export async function auditUx(page, {touch = false, tolerance = defaults.tolerance, componentSelector = defaults.componentSelector, reference} = {}) {
+export async function auditUx(page, {touch = false, tolerance = defaults.tolerance, componentSelector = defaults.componentSelector, uxTargetMinimum = defaults.uxTargetMinimum, reference} = {}) {
+  if (!Number.isFinite(uxTargetMinimum) || uxTargetMinimum < 0) throw new Error('uxTargetMinimum must be a nonnegative finite number');
   if (!Number.isFinite(tolerance) || tolerance < 0) throw new Error('tolerance must be a nonnegative finite number');
-  const result = await page.evaluate(inspectUx, {touch,tolerance,componentSelector,reference,hiddenSize:defaults.visuallyHiddenSize});
+  const result = await page.evaluate(inspectUx, {touch,tolerance,componentSelector,reference,minimumTarget:uxTargetMinimum,hiddenSize:defaults.visuallyHiddenSize});
   const unnamed = await page.getByRole('img',{name:'',exact:true}).evaluateAll(images => images
     .filter(image => !image.closest('[data-ui-check-ignore]'))
     .map(image => image.id ? `#${image.id}` : image.localName));
@@ -10,7 +11,7 @@ export async function auditUx(page, {touch = false, tolerance = defaults.toleran
   return result;
 }
 
-function inspectUx({touch,tolerance,componentSelector,reference,hiddenSize}) {
+function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hiddenSize}) {
   const findings = [], excluded = [], roles = new Map(), categories = new Map(), legends = new Map(), geometry = new Map();
   const label = el => el.id ? `#${CSS.escape(el.id)}` : el.localName + [...el.classList].map(name => `.${CSS.escape(name)}`).join('');
   const add = (check,el,message) => findings.push({check,selector:label(el),message});
@@ -21,7 +22,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,hiddenSize}) {
   const text = el => el.innerText.trim().replace(/\s+/g,' ');
   const previousValue = (group,key) => reference && Object.hasOwn(reference[group],key) ? reference[group][key] : undefined;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const minimumTarget = 44, maxDurationMs = 300, msPerSecond = 1000;
+  const maxDurationMs = 300, msPerSecond = 1000;
   const minTextContrast = 4.5, minGraphicContrast = 3;
   const layout = /^(?:all|(?:min-|max-)?(?:width|height|block-size|inline-size)|(?:padding|margin|inset|grid|flex|border-width)(?:-|$).*|top|left|bottom|right|gap|row-gap|column-gap|font-size|line-height)$/;
   const motion = /^(?:transform|translate|rotate|scale)$/;
@@ -103,16 +104,14 @@ function inspectUx({touch,tolerance,componentSelector,reference,hiddenSize}) {
     }
     if (!roles.has(role)) roles.set(role,values);
     const content = children(el).filter(child => !['fixed','absolute'].includes(getComputedStyle(child).position));
+    if (differs(parseFloat(style.paddingLeft),parseFloat(style.paddingRight))) add('insets',el,`Horizontal padding is ${style.paddingLeft} and ${style.paddingRight}`);
     if (content.length) {
       const boxes = content.map(rect);
-      const left = Math.min(...boxes.map(b => b.left))-box.left;
-      const right = box.right-Math.max(...boxes.map(b => b.right));
-      if (differs(left,right)) add('insets',el,`Content insets are ${left}px and ${right}px`);
       if (content[0].matches('h1,h2,h3,h4,h5,h6,[role="heading"]') && boxes.length > 1) {
         const above = boxes[0].top-box.top, below = boxes[1].top-boxes[0].bottom;
         if (below >= 0 && differs(above,below)) add('title-gap',content[0],`Title gaps are ${above}px and ${below}px`);
       }
-    } else if (differs(parseFloat(style.paddingLeft),parseFloat(style.paddingRight))) add('insets',el,`Horizontal padding is ${style.paddingLeft} and ${style.paddingRight}`);
+    }
     if (el.parentElement.matches(componentSelector)) {
       const parent = getComputedStyle(el.parentElement);
       const framed = s => parseFloat(s.borderTopWidth) > 0 || s.boxShadow !== 'none';
@@ -143,11 +142,11 @@ function inspectUx({touch,tolerance,componentSelector,reference,hiddenSize}) {
       else last.push(box);
     }
     const columns = rows[0].length;
-    if (rows.some(line => line.length !== columns)) add('wrap',el,`Items per row: ${rows.map(line => line.length).join(', ')}`);
+    if (rows.some((line,index) => line.length > columns || (index < rows.length-1 && line.length < columns))) add('wrap',el,`Items per row: ${rows.map(line => line.length).join(', ')}`);
     if (el.dataset.uiGrid) {
       const ratios = el.dataset.uiGrid.split(':').map(Number);
       if (ratios.some(value => !Number.isFinite(value) || value <= 0)) throw new Error(`Invalid width ratio on ${label(el)}`);
-      if (columns > 1 && (columns !== ratios.length || rows.some(line => line.some((box,i) => differs(box.width,line[0].width*ratios[i]/ratios[0]))))) add('ratio',el,`Expected ${el.dataset.uiGrid}, measured ${rows[0].map(box => box.width).join(':')}`);
+      if (columns > 1 && (columns !== ratios.length || rows.some(line => line.length === columns && line.some((box,i) => differs(box.width,line[0].width*ratios[i]/ratios[0]))))) add('ratio',el,`Expected ${el.dataset.uiGrid}, measured ${rows[0].map(box => box.width).join(':')}`);
     }
   }
   if (!document.documentElement.lang.trim()) add('language',document.documentElement,'Missing page language');
