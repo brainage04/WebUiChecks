@@ -136,6 +136,30 @@ test('select labels, content, feedback and table details respect their declared 
   } finally { await page.close(); }
 });
 
+test('short final rows and inline children do not imply uneven spacing', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(fixture(`<article style="padding:8px"><span>Note</span></article>
+      <main data-ui-grid style="display:grid;grid-template-columns:1fr 1fr"><div>A</div><div>B</div><div>C</div></main>
+      <button style="width:32px;height:32px">X</button>`));
+    assert.deepEqual(checks(await auditUx(page,{touch:true,uxTargetMinimum:32})),[]);
+    assert.deepEqual(checks(await auditUx(page,{touch:true})),['target']);
+  } finally { await page.close(); }
+});
+
+test('a destination does not inherit missing measurements from its source', async () => {
+  const page = await browser.newPage();
+  try {
+    const baseURL = 'http://localhost/';
+    await page.route('http://localhost/**',route => route.fulfill({contentType:'text/html',body:fixture(
+      route.request().url() === baseURL ? '<button data-ui-measure="source" onclick="location.href=\'/next\'">Next</button>' : '<p>Destination</p>'
+    )}));
+    const result = await auditRoute(page,{baseURL,route:'/',ux:true,repetitions:1});
+    assert.equal(new URL(page.url()).pathname,'/next');
+    assert.ok(!checks(result).includes('vanished'));
+  } finally { await page.close(); }
+});
+
 test('neighbouring widths reveal vanished content, jumps and uneven grid rows', async () => {
   const page = await browser.newPage({viewport:{width:321,height:640}});
   try {
@@ -144,6 +168,7 @@ test('neighbouring widths reveal vanished content, jumps and uneven grid rows', 
       @media(max-width:320px){main{grid-template-columns:1fr 1fr;font-size:24px}#last{display:none}}
     </style><main data-ui-grid="2:1" data-ui-measure="columns">
       <div>A</div><div>B</div><div>C</div><div id="last" data-ui-measure="last">D</div>
+      <div style="grid-column:1">E</div><div>F</div>
     </main>`));
     const reference = await auditUx(page);
     assert.deepEqual(reference.findings,[]);
