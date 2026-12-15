@@ -154,10 +154,20 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     const range = document.createRange();
     range.selectNodeContents(el);
     const lines = [...range.getClientRects()].filter(line => line.width);
-    const first = lines[0];
+    const walker = document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+    let first;
+    while (!first && walker.nextNode()) {
+      const node = walker.currentNode;
+      const start = node.data.search(/\S/);
+      if (start < 0) continue;
+      range.setStart(node,start);
+      range.setEnd(node,start+1);
+      first = range.getClientRects()[0];
+    }
     if (!first) return;
     const top = box.top+parseFloat(style.borderTopWidth)+parseFloat(style.paddingTop);
-    if (first.top-top >= parseFloat(style.lineHeight)) {
+    const advance = style.lineHeight === 'normal' ? first.height : parseFloat(style.lineHeight);
+    if (first.top+first.height/2-top >= advance) {
       add('list-wrap',el,`Marker alone before "${text(el)}"`);
     }
     if (el.querySelector(':scope > :not(br)')) return;
