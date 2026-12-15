@@ -33,6 +33,8 @@ test('commands, list markers and peer controls follow rendered rows', async () =
       await page.setContent(fixture(`<style>
         pre,li { font:16px/24px monospace; width:18ch; overflow-wrap:anywhere; white-space:pre-wrap }
         ul { list-style:${broken ? 'none' : '"- " outside'} }
+        #path { width:20ch }
+        #food { width:22ch }
         ${broken ? 'li::before { content:"- " }' : ''}
         .fields { display:grid; grid-template-columns:8ch 8ch; align-items:${broken ? 'start' : 'end'} }
         label,input { display:block; width:100% }

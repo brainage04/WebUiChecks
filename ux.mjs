@@ -109,6 +109,77 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
       }
     }
   }
+  function codeWrap(el,style) {
+    const command = el.matches('pre');
+    const width = el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+    const walker = document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let token = '', previous, split, length = 0;
+    function finish() {
+      if (split && (split.illegal || (command && length <= width+tolerance))) {
+        add('code-wrap',el,`"${token}" wraps at ${split.index} (${length}px in ${width}px)`);
+      }
+      token = '';
+      previous = split = undefined;
+      length = 0;
+    }
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!command && !node.parentElement.closest('code')) {
+        finish();
+        continue;
+      }
+      for (let i = 0; i < node.length; i++) {
+        const char = node.data[i];
+        if (/\s/.test(char)) {
+          finish();
+          continue;
+        }
+        range.setStart(node,i);
+        range.setEnd(node,i+1);
+        const current = range.getBoundingClientRect();
+        if (!current.width) continue;
+        if (previous && current.top >= previous.bottom) {
+          const illegal = !token.endsWith('/') && !/\p{Lu}/u.test(char);
+          if (!split || illegal) split = {index:token.length,illegal};
+        }
+        length += current.width;
+        token += char;
+        previous = current;
+      }
+    }
+    finish();
+  }
+  function listWrap(el,box,style) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const lines = [...range.getClientRects()].filter(line => line.width);
+    const first = lines[0];
+    if (!first) return;
+    const top = box.top+parseFloat(style.borderTopWidth)+parseFloat(style.paddingTop);
+    if (first.top-top >= parseFloat(style.lineHeight)) {
+      add('list-wrap',el,`Marker alone before "${text(el)}"`);
+    }
+    if (el.querySelector(':scope > :not(br)')) return;
+    const wrapped = lines.filter(line => line.top >= first.bottom);
+    if (!wrapped.length) return;
+    const offset = wrapped.find(line => differs(line.left,first.left));
+    if (offset) add('list-wrap',el,`"${text(el)}" continues at ${offset.left}px instead of ${first.left}px`);
+    pixel.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const available = box.right-parseFloat(style.paddingRight)-parseFloat(style.borderRightWidth)-first.left;
+    if (pixel.measureText(text(el)).width <= available) add('list-wrap',el,`"${text(el)}" fits on one line`);
+  }
+  function fieldRows(el) {
+    let peer;
+    for (const item of children(el)) {
+      const input = item.querySelector(':scope > label > :is(input[type="number"],select)') ??
+        (item.matches('label') && item.querySelector(':scope > :is(input[type="number"],select)'));
+      if (!input || !visible(input)) continue;
+      const box = rect(item), top = rect(input).top;
+      if (!peer || box.top >= peer.box.bottom || box.bottom <= peer.box.top) peer = {box,top};
+      else if (differs(top,peer.top)) add('field-row',input,`Control starts at ${top}px instead of ${peer.top}px`);
+    }
+  }
   function contentBoxes(el,omit) {
     const boxes = [];
     for (const child of el.childNodes) {
@@ -261,6 +332,9 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
       axisSpacing(el,style,'margin');
     }
     if (el.matches('[data-ui-grid]')) grid(el);
+    if (style.display === 'grid') fieldRows(el);
+    if (el.matches('pre,li:has(code)')) codeWrap(el,style);
+    if (el.matches('li') && style.display === 'list-item' && (style.listStyleType !== 'none' || getComputedStyle(el,'::before').content !== 'none')) listWrap(el,box,style);
     if (el.dataset.uiMeasure) {
       const key = el.dataset.uiMeasure;
       if (geometry.has(key)) throw new Error(`Duplicate data-ui-measure: ${key}`);
