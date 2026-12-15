@@ -223,6 +223,20 @@ test('grid height follows the tallest card across rows and single-column layouts
   } finally { await page.close(); }
 });
 
+test('calculator controls and summaries can use different row heights', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(fixture(`
+      <div class="calculator-grid" style="display:grid">
+        <div class="control-card batch-card"><label>Batches <input type="number"></label></div>
+        <div class="control-card option-list"><div>Milk<br>Coffee<br>Sugar</div></div>
+        <div class="stat-card"><div>Total</div></div>
+        <div class="stat-card"><div>Cost<br>per serving</div></div>
+      </div>`));
+    assert.deepEqual(checks(await auditUx(page)),[]);
+  } finally { await page.close(); }
+});
+
 test('card grids stretch peers, keep their content at the top and use one gap', async () => {
   const page = await browser.newPage();
   try {
