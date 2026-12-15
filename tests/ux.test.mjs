@@ -82,6 +82,34 @@ test('rendered copy separates sentences and breaks drawer names between words', 
   } finally { await page.close(); }
 });
 
+test('visible frames, player copy, compound headings and control edges use painted geometry', async () => {
+  const page = await browser.newPage({hasTouch:true});
+  try {
+    for (const bad of [true,false]) {
+      await page.setContent(fixture(`
+        <style>
+          .terminal-panel {position:relative;padding:16px}
+          .terminal-panel::before {content:"";position:absolute;top:50%;left:50%;translate:-50% -50%;
+            box-sizing:border-box;width:calc(100% - 8px);height:calc(100% - ${bad ? 24 : 8}px);border:1px solid}
+          .player-copy {display:grid;justify-items:${bad ? 'start' : 'center'};align-content:start;
+            padding:16px;height:${bad ? '180px' : 'auto'}}
+          label {display:flex;align-items:center;width:fit-content;min-height:44px}
+          input {margin:${bad ? '3px 3px 3px 4px' : '0'}}
+          summary {min-height:44px;align-content:${bad ? 'start' : 'center'};padding-left:${bad ? 4 : 0}px}
+        </style>
+        <section class="terminal-panel"><div>Interactive pattern</div><button>Update status</button></section>
+        <div class="player-copy"><h1 style="margin:0">Track</h1><button>Play latest track</button></div>
+        <h1 style="font:16px monospace;width:13ch;overflow-wrap:anywhere">Conversation${bad ? '' : '<wbr>'}Exporter</h1>
+        <pre>Command</pre><details><summary>Install by hand instead</summary></details>
+        <div>Height</div><label><input type="checkbox">Resize handles</label>
+      `));
+      const result = await auditUx(page);
+      assert.deepEqual(checks(result),bad ? ['card-center','control-center','control-edge','mid-word','visible-insets'] : [],JSON.stringify(result.findings));
+      if (bad) assert.deepEqual(result.findings.filter(f => f.check === 'control-edge').map(f => f.selector),['summary','input']);
+    }
+  } finally { await page.close(); }
+});
+
 test('language, names, contrast, motion and copy use visible content', async () => {
   const page = await browser.newPage({reducedMotion:'reduce'});
   try {
