@@ -194,7 +194,7 @@ test('card grids stretch peers, keep their content at the top and use one gap', 
         <article class="note-card" style="min-height:120px"><div>Pear</div></article>
       </div>
     `));
-    assert.deepEqual(checks(await auditUx(page)),['card-height','card-insets']);
+    assert.deepEqual(checks(await auditUx(page)),['card-height','card-insets','role-style']);
   } finally { await page.close(); }
 });
 
