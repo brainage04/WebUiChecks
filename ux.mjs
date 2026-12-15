@@ -234,21 +234,26 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     }
     return boxes.filter(b => b.width && b.height);
   }
-  const cardSelector = '.card,[class$="-card"],[class*="-card "],[data-ui-component="card"],[data-ui-center]';
+  const cardComponent = '.card,[class$="-card"],[class*="-card "],[data-ui-component="card"]';
+  const cardSelector = `${cardComponent},[data-ui-center]`;
+  const contentCard = `:is(${cardComponent}):not(.control-card,.stat-card)`;
   const gridCards = new Set(), peers = new Set();
   function cardGrid(el,style) {
     const items = children(el).filter(item => item.matches(cardSelector) && !['absolute','fixed'].includes(getComputedStyle(item).position));
     if (!items.length) return;
     const {rowGap,columnGap} = style;
     if (rowGap !== columnGap) add('card-gap',el,`Row gap ${rowGap}, column gap ${columnGap}`);
-    const cards = items.map(item => ({item,box:rect(item)})).sort((a,b) => a.box.top-b.box.top);
-    const tallest = Math.max(...cards.map(card => card.box.height));
+    const cards = items.map(item => ({item,box:rect(item),content:item.matches(contentCard)})).sort((a,b) => a.box.top-b.box.top);
+    let tallest = 0;
+    for (const card of cards) {
+      if (card.content) tallest = Math.max(tallest,card.box.height);
+    }
     let first;
     for (const card of cards) {
       const {item,box} = card;
       gridCards.add(item);
       if (cards.length > 1) peers.add(item);
-      if (differs(box.height,tallest)) add('card-height',item,`Height ${box.height}px vs tallest card ${tallest}px`);
+      if (card.content && differs(box.height,tallest)) add('card-height',item,`Height ${box.height}px vs tallest card ${tallest}px`);
       if (!first || box.top >= first.box.bottom) {
         first = card;
         continue;
