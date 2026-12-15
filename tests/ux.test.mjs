@@ -25,31 +25,31 @@ test('ellipsis hides the brand tail from the icon but not from the clipping audi
 
 const fixture = body => `<!doctype html><html lang="en"><body style="background:white;color:black">${body}</body></html>`;
 const checks = result => [...new Set(result.findings.map(f => f.check))].sort();
-+
-+test('commands, list markers and peer controls follow rendered rows', async () => {
-+  const page = await browser.newPage();
-+  try {
-+    for (const broken of [true,false]) {
-+      await page.setContent(fixture(`<style>
-+        pre,li { font:16px/24px monospace; width:18ch; overflow-wrap:anywhere; white-space:pre-wrap }
-+        ul { list-style:${broken ? 'none' : '"- " outside'} }
-+        ${broken ? 'li::before { content:"- " }' : ''}
-+        .fields { display:grid; grid-template-columns:8ch 8ch; align-items:${broken ? 'start' : 'end'} }
-+        label,input { display:block; width:100% }
-+      </style>
-+      <pre id="flags"><code>install package ${broken ? '--restart' : '<span style="white-space:nowrap">--restart</span>'}</code></pre>
-+      <pre id="path"><code>https://github.com/${broken ? '' : '<wbr>'}owner/<wbr>Project<wbr>Name.git</code></pre>
-+      <ul><li id="file"><code>revenge/${broken ? '' : '<wbr>'}manifest.json</code></li>
-+      <li id="food">3 tsp${broken ? '<br>' : ' '}instant coffee</li>
-+      <li id="long">more than one line of ordinary text</li></ul>
-+      <div class="fields"><label>Two lines here<input type="number"></label><label>One<input type="number" id="peer"></label></div>`));
-+      const {findings} = await auditUx(page);
-+      for (const [check,id] of [['code-wrap','flags'],['code-wrap','path'],['code-wrap','file'],['list-wrap','food'],['list-wrap','long'],['field-row','peer']]) {
-+        assert.equal(findings.some(f => f.check === check && f.selector === `#${id}`),broken,JSON.stringify({check,id,findings}));
-+      }
-+    }
-+  } finally { await page.close(); }
-+});
+
+test('commands, list markers and peer controls follow rendered rows', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const broken of [true,false]) {
+      await page.setContent(fixture(`<style>
+        pre,li { font:16px/24px monospace; width:18ch; overflow-wrap:anywhere; white-space:pre-wrap }
+        ul { list-style:${broken ? 'none' : '"- " outside'} }
+        ${broken ? 'li::before { content:"- " }' : ''}
+        .fields { display:grid; grid-template-columns:8ch 8ch; align-items:${broken ? 'start' : 'end'} }
+        label,input { display:block; width:100% }
+      </style>
+      <pre id="flags"><code>install package ${broken ? '--restart' : '<span style="white-space:nowrap">--restart</span>'}</code></pre>
+      <pre id="path"><code>https://github.com/${broken ? '' : '<wbr>'}owner/<wbr>Project<wbr>Name.git</code></pre>
+      <ul><li id="file"><code>revenge/${broken ? '' : '<wbr>'}manifest.json</code></li>
+      <li id="food">3 tsp${broken ? '<br>' : ' '}instant coffee</li>
+      <li id="long">more than one line of ordinary text</li></ul>
+      <div class="fields"><label>Two lines here<input type="number"></label><label>One<input type="number" id="peer"></label></div>`));
+      const {findings} = await auditUx(page);
+      for (const [check,id] of [['code-wrap','flags'],['code-wrap','path'],['code-wrap','file'],['list-wrap','food'],['list-wrap','long'],['field-row','peer']]) {
+        assert.equal(findings.some(f => f.check === check && f.selector === `#${id}`),broken,JSON.stringify({check,id,findings}));
+      }
+    }
+  } finally { await page.close(); }
+});
 
 test('UX checks distinguish broken and corrected rendered layouts', async () => {
   const page = await browser.newPage({reducedMotion:'reduce'});
