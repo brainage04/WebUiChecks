@@ -92,7 +92,9 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
       if (node.nodeType !== Node.TEXT_NODE) continue;
       for (const word of node.data.matchAll(/[\p{Script=Latin}\p{N}]+/gu)) {
         const segments = word[0].split(/(?<=[\p{Ll}\p{N}])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})/u);
-        if (!navigation && segments.length === 1) continue;
+        const besideBreak = (word.index === 0 && node.previousSibling?.localName === 'wbr') ||
+          (word.index+word[0].length === node.length && node.nextSibling?.localName === 'wbr');
+        if (!navigation && !besideBreak && segments.length === 1) continue;
         let start = word.index;
         const range = document.createRange();
         for (const segment of segments) {
@@ -107,13 +109,14 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
       }
     }
   }
-  function contentBoxes(el) {
+  function contentBoxes(el,omit) {
     const boxes = [];
     for (const child of el.childNodes) {
+      if (child === omit) continue;
       if (child.nodeType === Node.TEXT_NODE && child.data.trim()) {
         const range = document.createRange();
         range.selectNodeContents(child);
-        boxes.push(...range.getClientRects());
+        boxes.push(range.getBoundingClientRect());
       } else if (child instanceof Element && visible(child) && !['fixed','absolute'].includes(getComputedStyle(child).position)) {
         boxes.push(rect(child));
       }
@@ -124,16 +127,18 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     const pseudo = getComputedStyle(el,'::before');
     const centered = pseudo.content !== 'none' && pseudo.position === 'absolute' && pseudo.translate === '-50% -50%' && parseFloat(pseudo.borderTopWidth);
     if (!centered && !parseFloat(style.borderTopWidth) && !el.hasAttribute('data-ui-insets')) return;
-    const boxes = contentBoxes(el);
+    const legend = el.matches('fieldset') ? el.querySelector(':scope > legend') : null;
+    const boxes = contentBoxes(el,legend);
     if (!boxes.length) return;
     const border = centered ? pseudo : style;
+    const top = legend && visible(legend) ? rect(legend).bottom : box.top+parseFloat(style.borderTopWidth);
     const offset = (span,size,side) => {
       const line = parseFloat(border[side]);
       if (!centered) return line;
       return (span-parseFloat(border[size]))/2 + (border.boxSizing === 'border-box' ? line : 0);
     };
     const gaps = [
-      Math.min(...boxes.map(b => b.top))-box.top-offset(box.height,'height','borderTopWidth'),
+      Math.min(...boxes.map(b => b.top))-(centered ? box.top+offset(box.height,'height','borderTopWidth') : top),
       box.right-Math.max(...boxes.map(b => b.right))-offset(box.width,'width','borderRightWidth'),
       box.bottom-Math.max(...boxes.map(b => b.bottom))-offset(box.height,'height','borderBottomWidth'),
       Math.min(...boxes.map(b => b.left))-box.left-offset(box.width,'width','borderLeftWidth'),
@@ -144,8 +149,13 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     const boxes = contentBoxes(el);
     if (!boxes.length) return;
     const dx = boxes.map(b => (b.left+b.right-box.left-box.right)/2);
-    const dy = (Math.min(...boxes.map(b => b.top))+Math.max(...boxes.map(b => b.bottom))-box.top-box.bottom)/2;
+    const top = Math.min(...boxes.map(b => b.top)), bottom = Math.max(...boxes.map(b => b.bottom));
+    const dy = (top+bottom-box.top-box.bottom)/2;
     if (dx.some(x => differs(x,0)) || differs(dy,0)) add('card-center',el,`Child centre offsets ${dx.join(', ')}px, group vertical offset ${dy}px`);
+    const style = getComputedStyle(el);
+    const slack = box.height-(bottom-top)-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom)
+      -parseFloat(style.borderTopWidth)-parseFloat(style.borderBottomWidth);
+    if (slack > tolerance && el.dataset.uiCenter !== 'row') add('card-height',el,`Card has ${slack}px of extra height`);
   }
   function target(el,box) {
     const input = el.querySelector('input:is([type="checkbox"],[type="radio"])');
@@ -161,8 +171,17 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     const peer = prior && above.matches('details') ? above.querySelector('summary') : null;
     const edge = peer ? rect(peer).left+parseFloat(getComputedStyle(peer).paddingLeft)
       : prior ? rect(above).left : box.left+(input ? 0 : inset);
-    const left = input ? rect(input).left : box.left+inset;
+    const marker = input ?? el.querySelector(':scope > :is(svg,[data-ui-marker]):first-child');
+    const left = marker ? rect(marker).left : box.left+inset+parseFloat(style.textIndent);
     if (differs(left,edge)) add('control-edge',input ?? el,`Control starts ${left-edge}px from column edge`);
+    if (!el.matches(':focus-within')) return;
+    for (const name of ['::before','::after']) {
+      const outline = getComputedStyle(el,name);
+      if (outline.content === 'none' || !parseFloat(outline.outlineWidth) || outline.position !== 'absolute') continue;
+      const x = (parseFloat(outline.left)-parseFloat(outline.right))/2;
+      const y = (parseFloat(outline.top)-parseFloat(outline.bottom))/2;
+      if (differs(x,0) || differs(y,0)) add('focus-center',el,`${name} outline centre offset ${x}px, ${y}px`);
+    }
   }
   function axisSpacing(el,style,property) {
     const left = style[`${property}Left`], top = style[`${property}Top`];
@@ -235,7 +254,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     const isComponent = el.matches(componentSelector);
     if (isComponent) component(el,style,box);
     if (isComponent || el.matches('[data-ui-insets],.card,.panel,[class$="-card"],[class*="-card "],[class$="-panel"],[class*="-panel "],[role="group"],[role="toolbar"],.button-group,.field-group')) frame(el,style,box);
-    if (el.matches('.player-copy,[data-ui-center]')) card(el,box);
+    if (el.matches('.card,.player-copy,[data-ui-center]')) card(el,box);
     if (el.matches('summary,label:has(input:is([type="checkbox"],[type="radio"]))')) target(el,box);
     if (isComponent || el.hasAttribute('data-ui-spacing')) {
       axisSpacing(el,style,'padding');

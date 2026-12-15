@@ -104,7 +104,7 @@ test('visible frames, player copy, compound headings and control edges use paint
         <div>Height</div><label><input type="checkbox">Resize handles</label>
       `));
       const result = await auditUx(page);
-      assert.deepEqual(checks(result),bad ? ['card-center','control-center','control-edge','mid-word','visible-insets'] : [],JSON.stringify(result.findings));
+      assert.deepEqual(checks(result),bad ? ['card-center','card-height','control-center','control-edge','mid-word','visible-insets'] : [],JSON.stringify(result.findings));
       if (bad) assert.deepEqual(result.findings.filter(f => f.check === 'control-edge').map(f => f.selector),['summary','input']);
     }
   } finally { await page.close(); }
@@ -121,7 +121,7 @@ test('a tight card still exposes a stretched row and case boundaries may fall at
         </div>
         <h1 style="font:16px monospace;width:12ch;word-break:break-all">ConversationExporter</h1>
       `));
-      assert.deepEqual(checks(await auditUx(page)),bad ? ['visible-insets'] : []);
+      assert.deepEqual(checks(await auditUx(page)),bad ? ['card-center','card-height','visible-insets'] : []);
     }
   } finally { await page.close(); }
 });
@@ -146,7 +146,7 @@ test('centred short cards fit their content and legend titles sit on the frame',
           <div style="height:180px">Art</div>
         </div>
         <div data-ui-center style="font:16px/18px monospace;width:10ch">0123456789 123</div>
-        <fieldset style="padding:12px;border:1px solid"><legend>Options</legend><div>Details</div></fieldset>
+        <fieldset style="margin:0;padding:12px;border:1px solid"><legend>Options</legend><div>Details</div></fieldset>
       `));
       const result = await auditUx(page);
       assert.deepEqual(checks(result),bad ? ['card-height'] : [],JSON.stringify(result.findings));
