@@ -109,7 +109,8 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
       }
     }
   }
-  function codeWrap(el,style) {
+  function tokenWrap(el,style) {
+    const url = el.matches('a');
     const command = el.matches('pre');
     const width = el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
     const walker = document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
@@ -117,7 +118,8 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     let token = '', previous, split, length = 0;
     function finish() {
       if (split && (split.illegal || (command && length <= width+tolerance))) {
-        add('code-wrap',el,`"${token}" wraps at ${split.index} (${length}px in ${width}px)`);
+        if (url) add('url-wrap',el,`"${token}" wraps at ${split.index}`);
+        else add('code-wrap',el,`"${token}" wraps at ${split.index} (${length}px in ${width}px)`);
       }
       token = '';
       previous = split = undefined;
@@ -125,7 +127,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     }
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (!command && !node.parentElement.closest('code')) {
+      if (!url && !command && !node.parentElement.closest('code')) {
         finish();
         continue;
       }
@@ -140,7 +142,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
         const current = range.getBoundingClientRect();
         if (!current.width) continue;
         if (previous && current.top >= previous.bottom) {
-          const illegal = !token.endsWith('/') && !/\p{Lu}/u.test(char);
+          const illegal = url ? !/[/?&#=]$/.test(token) && !/[.-]/.test(char) : !token.endsWith('/') && !/\p{Lu}/u.test(char);
           if (!split || illegal) split = {index:token.length,illegal};
         }
         length += current.width;
@@ -344,7 +346,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     }
     if (el.matches('[data-ui-grid]')) grid(el);
     if (style.display === 'grid') fieldRows(el);
-    if (el.matches('pre,li:has(code)')) codeWrap(el,style);
+    if (el.matches('pre,li:has(code)') || (el.matches('a[href]') && /^https?:\/\/\S+$/i.test(el.textContent.trim()))) tokenWrap(el,style);
     if (el.matches('li') && style.display === 'list-item' && (style.listStyleType !== 'none' || getComputedStyle(el,'::before').content !== 'none')) listWrap(el,box,style);
     if (el.dataset.uiMeasure) {
       const key = el.dataset.uiMeasure;
