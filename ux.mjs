@@ -120,7 +120,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     const width = container.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
     const walker = document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
     const range = document.createRange();
-    let token = '', previous, split, length = 0;
+    let token = '', previous, split, length = 0, first, last;
     function finish() {
       const fits = length <= width+tolerance;
       if (split && (url ? fits : split.illegal || (command && fits))) {
@@ -150,7 +150,11 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
         range.setEnd(node,i+1);
         const current = range.getBoundingClientRect();
         if (!current.width) continue;
-        if (url && (/[/?&#=]$/.test(token) || /[.-]/.test(char)) && finish()) return;
+        if (url) {
+          first ??= current;
+          last = current;
+          if ((/[/?&#=]$/.test(token) || /[.-]/.test(char)) && finish()) return;
+        }
         if (previous && current.top >= previous.bottom) {
           const illegal = !token.endsWith('/') && !/\p{Lu}/u.test(char);
           if (!split || illegal) split = {index:token.length,illegal};
@@ -160,7 +164,20 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
         previous = current;
       }
     }
-    finish();
+    if (finish() || !url || !first) return;
+    const before = el.previousSibling, after = el.nextSibling;
+    const opening = before?.nodeType === Node.TEXT_NODE && before.data.match(/[\p{Ps}\p{Pi}"']+$/u);
+    const closing = after?.nodeType === Node.TEXT_NODE && after.data.match(/^[\p{Pe}\p{Pf}"'.,;:!?]+/u);
+    if (opening) {
+      range.setStart(before,opening.index);
+      range.setEnd(before,opening.index+1);
+      if (range.getBoundingClientRect().bottom <= first.top) add('url-wrap',el,`"${opening[0]}" separated from the start of "${el.textContent}"`);
+    }
+    if (closing) {
+      range.setStart(after,closing[0].length-1);
+      range.setEnd(after,closing[0].length);
+      if (range.getBoundingClientRect().top >= last.bottom) add('url-wrap',el,`"${closing[0]}" separated from the end of "${el.textContent}"`);
+    }
   }
   function listWrap(el,box,style) {
     const range = document.createRange();
