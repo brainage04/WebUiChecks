@@ -393,6 +393,24 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
       if (columns > 1 && (columns !== ratios.length || rows.some(line => line.length === columns && line.some((box,i) => differs(box.width,line[0].width*ratios[i]/ratios[0]))))) add('ratio',el,`Expected ${el.dataset.uiGrid}, measured ${rows[0].map(box => box.width).join(':')}`);
     }
   }
+  function navbar(header,nav) {
+    const links = children(nav).filter(item => item.matches('a'));
+    if (links.length < 2) return;
+    const bar = rect(header), style = getComputedStyle(header);
+    const top = bar.top+parseFloat(style.borderTopWidth);
+    const bottom = bar.bottom-parseFloat(style.borderBottomWidth);
+    let previous;
+    for (const link of links) {
+      const box = rect(link);
+      const above = box.top-top, below = bottom-box.bottom;
+      if (differs(above,below)) add('navbar-gap',link,`Clearance above ${above}px, below ${below}px`);
+      if (previous && box.top < previous.bottom && box.bottom > previous.top) {
+        const gap = Math.max(box.left-previous.right,previous.left-box.right);
+        if (differs(gap,2*above)) add('navbar-gap',link,`Link gap ${gap}px vs twice the top clearance ${above}px`);
+      }
+      previous = box;
+    }
+  }
   function siteTitle(container,selector) {
     const title = container.querySelector(selector);
     if (title && visible(title)) {
@@ -411,6 +429,9 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
   for (const header of document.querySelectorAll('header.site-header:not([data-ui-check-ignore])')) {
     if (!header.hasAttribute('data-site-header') || header.matches('.is-collapsed,[data-has-brand]')) {
       siteTitle(header,'.site-brand,.brand');
+    }
+    for (const nav of header.querySelectorAll('.nav-links,.site-nav')) {
+      if (visible(nav) && !nav.closest('dialog')) navbar(header,nav);
     }
     for (const drawer of header.querySelectorAll('dialog.site-drawer[open]')) siteTitle(drawer,'.drawer-title');
   }
