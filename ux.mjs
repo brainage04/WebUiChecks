@@ -86,6 +86,21 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
       if (reduced && (layout.test(property) || motion.test(property))) add('reduced-motion',el,`${property} still transitions with reduced motion`);
     }
   }
+  function navigationWords(el) {
+    const walker = document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      for (const match of node.data.matchAll(/[\p{Script=Latin}\p{N}]+/gu)) {
+        range.setStart(node,match.index);
+        range.setEnd(node,match.index+match[0].length);
+        const rects = range.getClientRects();
+        if (rects.length > 1 && differs(rects[0].top,rects[rects.length-1].top)) {
+          add('mid-word',el,`Navigation label splits "${match[0]}" across lines`);
+        }
+      }
+    }
+  }
   function axisSpacing(el,style,property) {
     const left = style[`${property}Left`], top = style[`${property}Top`];
     if (left === top || left !== style[`${property}Right`] || top !== style[`${property}Bottom`]) return;
@@ -232,8 +247,11 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
       const zeros = [...el.querySelectorAll('td,[role="cell"]')].filter(cell => visible(cell) && cell.closest('table,[role="table"]') === el && text(cell) === '0');
       if (zeros.length > 1) add('zeros',el,`${zeros.length} cells show zero`);
     }
+    if (el.matches(':is(nav,dialog,[role="navigation"],[role="menu"]) :is(a,button,[role="menuitem"]),.drawer-title,.site-brand')) navigationWords(el);
     if (el.matches('h1,h2,h3,h4,h5,h6,p,figcaption,caption,small,[role="heading"]')) {
       const value = text(el), previous = el.previousElementSibling;
+      const joined = value.match(/[\p{Ll}\p{N}][.!?]\p{Lu}\p{Ll}+/u);
+      if (joined) add('sentence-space',el,`Missing space after punctuation in "${joined[0]}"`);
       if (value && previous instanceof HTMLElement && visible(previous) && text(previous) === value) add('duplicate',el,'Text repeats the preceding element');
       if (/^(?:preview|work in progress)[.!]?$/i.test(value)) add('meta',el,'Visible draft label');
     }
