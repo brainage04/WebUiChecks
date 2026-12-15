@@ -176,18 +176,65 @@ test('visible frames, player copy, compound headings and control edges use paint
   } finally { await page.close(); }
 });
 
+test('pair sheets drop only unchanged pixels and measurements and reject empty reviews', async () => {
+  const {pairSheet} = await import('../index.mjs');
+  const before = {pixels:Buffer.from([0,0,0,255]),measurements:{width:1,height:1,gap:12}};
+  const same = {before,after:structuredClone(before)};
+  same.after.pixels = Buffer.from(before.pixels);
+  const paint = {before,after:{...before,pixels:Buffer.from([1,0,0,255])}};
+  const gap = {before,after:{...before,measurements:{...before.measurements,gap:16}}};
+  assert.throws(() => pairSheet([same]),/no changed pairs/i);
+  assert.deepEqual(pairSheet([paint,same,gap]),{pairs:[paint,gap],dropped:1});
+});
+
+test('site titles must be visible, including in an open drawer', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const title of ['', ' ', '<span hidden>Recipes</span>', '<span style="opacity:0">Recipes</span>', 'Recipes']) {
+      await page.setContent(fixture(`
+        <header class="site-header is-collapsed">
+          <a class="site-brand">${title}</a>
+          <dialog class="site-drawer" open>${title && `<span class="drawer-title">${title}</span>`}</dialog>
+        </header>`));
+      const findings = (await auditUx(page)).findings.filter(f => f.check === 'site-title');
+      assert.equal(findings.length,title === 'Recipes' ? 0 : 2,JSON.stringify({title,findings}));
+    }
+    await page.setContent(fixture(`
+      <header class="site-header is-collapsed">
+        <a class="site-brand" style="color:transparent">Recipes</a>
+        <dialog class="site-drawer"></dialog>
+      </header>`));
+    assert.equal((await auditUx(page)).findings.filter(f => f.check === 'site-title').length,1);
+  } finally { await page.close(); }
+});
+
+test('grid height follows the tallest card across rows and single-column layouts', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const columns of ['1fr','1fr 1fr']) for (const rows of ['auto','1fr']) {
+      await page.setContent(fixture(`
+        <div style="display:grid;grid-template-columns:${columns};grid-auto-rows:${rows}">
+          <article class="game-card"><div>Short</div></article>
+          <article class="game-card"><div>Short</div></article>
+          <article class="game-card"><div>Tall<br>card</div></article>
+        </div>`));
+      assert.deepEqual(checks(await auditUx(page)),rows === 'auto' ? ['card-height'] : []);
+    }
+  } finally { await page.close(); }
+});
+
 test('card grids stretch peers, keep their content at the top and use one gap', async () => {
   const page = await browser.newPage();
   try {
     for (const [style,expected] of [
       ['',[]],
-      ['align-items:start',['card-row']],
+      ['align-items:start',['card-height']],
       ['row-gap:24px',['card-gap']],
       ['column-gap:normal',['card-gap']],
     ]) {
       await page.setContent(fixture(`
         <style>.note-card {padding:12px;border:1px solid}</style>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;${style}">
+        <div style="display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;gap:12px;${style}">
           <article class="note-card"><div>Short</div></article>
           <article class="note-card"><div>Longer<br>description</div></article>
           <article class="note-card"><div>Last</div></article>
@@ -203,7 +250,7 @@ test('card grids stretch peers, keep their content at the top and use one gap', 
         <article class="card" data-ui-center="row" style="min-height:120px"><div>Last</div></article>
       </div>
     `));
-    assert.deepEqual(checks(await auditUx(page)),['card-center','card-height','card-top']);
+    assert.deepEqual(checks(await auditUx(page)),['card-height','card-top']);
     await page.setContent(fixture(`
       <div style="display:grid;grid-template-columns:1fr 1fr">
         <article class="note-card" style="padding:12px"><div>Apple</div></article>
