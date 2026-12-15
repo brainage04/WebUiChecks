@@ -42,6 +42,23 @@ test('bare links wrap only at URL separators, even across inline elements', asyn
   } finally { await page.close(); }
 });
 
+test('bare URL punctuation stays with the first and last characters', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(fixture(`
+      <p>(<a id="open" href="/"><br>https://example.org/</a>)</p>
+      <p>“<a id="quote" href="/"><br>https://example.org/</a>”</p>
+      <p>(<a id="close" href="/">https://example.org/<br></a>).</p>
+      <p><a id="comma" href="/">https://example.org/<br></a>, next</p>
+      <p><a id="period" href="/">https://example.org/<br></a>.</p>
+      <p>(<a id="good" href="/">https://<br>example.org/</a>).</p>
+      <p>Text <a id="normal" href="/"><br>https://example.org/<br></a> continues</p>
+    `));
+    const {findings} = await auditUx(page);
+    assert.deepEqual(findings.filter(f => f.check === 'url-wrap').map(f => f.selector),['#open','#quote','#close','#comma','#period']);
+  } finally { await page.close(); }
+});
+
 test('commands, list markers and peer controls follow rendered rows', async () => {
   const page = await browser.newPage();
   try {
