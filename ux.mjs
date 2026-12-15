@@ -86,20 +86,83 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
       if (reduced && (layout.test(property) || motion.test(property))) add('reduced-motion',el,`${property} still transitions with reduced motion`);
     }
   }
-  function navigationWords(el) {
-    const walker = document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
-    while (walker.nextNode()) {
-      const node = walker.currentNode;
-      for (const match of node.data.matchAll(/[\p{Script=Latin}\p{N}]+/gu)) {
-        range.setStart(node,match.index);
-        range.setEnd(node,match.index+match[0].length);
-        const rects = range.getClientRects();
-        if (rects.length > 1 && differs(rects[0].top,rects[rects.length-1].top)) {
-          add('mid-word',el,`Navigation label splits "${match[0]}" across lines`);
+  function words(el) {
+    const navigation = el.closest('nav,dialog,[role="navigation"],[role="menu"],.drawer-title,.site-brand');
+    for (const node of el.childNodes) {
+      if (node.nodeType !== Node.TEXT_NODE) continue;
+      for (const word of node.data.matchAll(/[\p{Script=Latin}\p{N}]+/gu)) {
+        const segments = word[0].split(/(?<=[\p{Ll}\p{N}])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})/u);
+        if (!navigation && segments.length === 1) continue;
+        let start = word.index;
+        const range = document.createRange();
+        for (const segment of segments) {
+          range.setStart(node,start);
+          start += segment.length;
+          range.setEnd(node,start);
+          const lines = range.getClientRects();
+          if (lines.length > 1 && differs(lines[0].top,lines[lines.length-1].top)) {
+            add('mid-word',el,`"${word[0]}" breaks inside "${segment}"`);
+          }
         }
       }
     }
+  }
+  function contentBoxes(el) {
+    const boxes = [];
+    for (const child of el.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE && child.data.trim()) {
+        const range = document.createRange();
+        range.selectNodeContents(child);
+        boxes.push(...range.getClientRects());
+      } else if (child instanceof Element && visible(child) && !['fixed','absolute'].includes(getComputedStyle(child).position)) {
+        boxes.push(rect(child));
+      }
+    }
+    return boxes.filter(b => b.width && b.height);
+  }
+  function frame(el,style,box) {
+    const pseudo = getComputedStyle(el,'::before');
+    const centered = pseudo.content !== 'none' && pseudo.position === 'absolute' && pseudo.translate === '-50% -50%' && parseFloat(pseudo.borderTopWidth);
+    if (!centered && !parseFloat(style.borderTopWidth) && !el.hasAttribute('data-ui-insets')) return;
+    const boxes = contentBoxes(el);
+    if (!boxes.length) return;
+    const border = centered ? pseudo : style;
+    const offset = (span,size,side) => {
+      const line = parseFloat(border[side]);
+      if (!centered) return line;
+      return (span-parseFloat(border[size]))/2 + (border.boxSizing === 'border-box' ? line : 0);
+    };
+    const gaps = [
+      Math.min(...boxes.map(b => b.top))-box.top-offset(box.height,'height','borderTopWidth'),
+      box.right-Math.max(...boxes.map(b => b.right))-offset(box.width,'width','borderRightWidth'),
+      box.bottom-Math.max(...boxes.map(b => b.bottom))-offset(box.height,'height','borderBottomWidth'),
+      Math.min(...boxes.map(b => b.left))-box.left-offset(box.width,'width','borderLeftWidth'),
+    ];
+    if (differs(Math.max(...gaps),Math.min(...gaps))) add('visible-insets',el,`Top/right/bottom/left gaps: ${gaps.map(n => n.toFixed(2)).join('/')}px`);
+  }
+  function card(el,box) {
+    const boxes = contentBoxes(el);
+    if (!boxes.length) return;
+    const dx = boxes.map(b => (b.left+b.right-box.left-box.right)/2);
+    const dy = (Math.min(...boxes.map(b => b.top))+Math.max(...boxes.map(b => b.bottom))-box.top-box.bottom)/2;
+    if (dx.some(x => differs(x,0)) || differs(dy,0)) add('card-center',el,`Child centre offsets ${dx.join(', ')}px, group vertical offset ${dy}px`);
+  }
+  function target(el,box) {
+    const input = el.querySelector('input:is([type="checkbox"],[type="radio"])');
+    const boxes = contentBoxes(el);
+    if (!boxes.length) return;
+    const dy = (Math.min(...boxes.map(b => b.top))+Math.max(...boxes.map(b => b.bottom))-box.top-box.bottom)/2;
+    if (differs(dy,0)) add('control-center',el,`Target content vertical offset ${dy}px`);
+    const row = el.matches('summary') ? el.parentElement : el;
+    const above = row.previousElementSibling;
+    const style = getComputedStyle(el);
+    const inset = parseFloat(style.paddingLeft);
+    const prior = above && visible(above) && rect(above).bottom <= box.top;
+    const peer = prior && above.matches('details') ? above.querySelector('summary') : null;
+    const edge = peer ? rect(peer).left+parseFloat(getComputedStyle(peer).paddingLeft)
+      : prior ? rect(above).left : box.left+(input ? 0 : inset);
+    const left = input ? rect(input).left : box.left+inset;
+    if (differs(left,edge)) add('control-edge',input ?? el,`Control starts ${left-edge}px from column edge`);
   }
   function axisSpacing(el,style,property) {
     const left = style[`${property}Left`], top = style[`${property}Top`];
@@ -171,6 +234,9 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     if (el.matches('[role="menu"],[role="tooltip"],[role="listbox"]:not(select),:popover-open') && (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight)) add('popup',el,`Popup bounds ${box.left},${box.top} to ${box.right},${box.bottom} exceed ${innerWidth}x${innerHeight}`);
     const isComponent = el.matches(componentSelector);
     if (isComponent) component(el,style,box);
+    if (isComponent || el.matches('[data-ui-insets],.card,.panel,[class$="-card"],[class*="-card "],[class$="-panel"],[class*="-panel "],[role="group"],[role="toolbar"],.button-group,.field-group')) frame(el,style,box);
+    if (el.matches('.player-copy,[data-ui-center]')) card(el,box);
+    if (el.matches('summary,label:has(input:is([type="checkbox"],[type="radio"]))')) target(el,box);
     if (isComponent || el.hasAttribute('data-ui-spacing')) {
       axisSpacing(el,style,'padding');
       axisSpacing(el,style,'margin');
@@ -247,7 +313,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
       const zeros = [...el.querySelectorAll('td,[role="cell"]')].filter(cell => visible(cell) && cell.closest('table,[role="table"]') === el && text(cell) === '0');
       if (zeros.length > 1) add('zeros',el,`${zeros.length} cells show zero`);
     }
-    if (el.matches(':is(nav,dialog,[role="navigation"],[role="menu"]) :is(a,button,[role="menuitem"]),.drawer-title,.site-brand')) navigationWords(el);
+    if (el instanceof HTMLElement) words(el);
     if (el.matches('h1,h2,h3,h4,h5,h6,p,figcaption,caption,small,[role="heading"]')) {
       const value = text(el), previous = el.previousElementSibling;
       const joined = value.match(/[\p{Ll}\p{N}][.!?]\p{Lu}\p{Ll}+/u);

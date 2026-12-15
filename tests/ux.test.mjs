@@ -45,7 +45,7 @@ test('UX checks distinguish broken and corrected rendered layouts', async () => 
         <select style="width:${bad ? 50 : 300}px;height:44px"><option>A</option><option>Long option label</option></select>
       `));
       const result = await auditUx(page,{touch:true,componentSelector:'article'});
-      assert.deepEqual(checks(result),bad ? ['centering','dropdown','edges','gap','insets','nested-frame','popup','row','target','title-gap'] : [],JSON.stringify(result.findings));
+      assert.deepEqual(checks(result),bad ? ['centering','dropdown','edges','gap','insets','nested-frame','popup','row','target','title-gap','visible-insets'] : [],JSON.stringify(result.findings));
     }
   } finally { await page.close(); }
 });
@@ -106,6 +106,22 @@ test('visible frames, player copy, compound headings and control edges use paint
       const result = await auditUx(page);
       assert.deepEqual(checks(result),bad ? ['card-center','control-center','control-edge','mid-word','visible-insets'] : [],JSON.stringify(result.findings));
       if (bad) assert.deepEqual(result.findings.filter(f => f.check === 'control-edge').map(f => f.selector),['summary','input']);
+    }
+  } finally { await page.close(); }
+});
+
+test('a tight card still exposes a stretched row and case boundaries may fall at line ends', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const bad of [true,false]) {
+      await page.setContent(fixture(`
+        <div style="display:grid;grid-template-columns:1fr 1fr;align-items:${bad ? 'stretch' : 'start'}">
+          <section class="card" style="border:1px solid;padding:12px"><div>Short</div></section>
+          <div style="height:180px">Tall neighbour</div>
+        </div>
+        <h1 style="font:16px monospace;width:12ch;word-break:break-all">ConversationExporter</h1>
+      `));
+      assert.deepEqual(checks(await auditUx(page)),bad ? ['visible-insets'] : []);
     }
   } finally { await page.close(); }
 });
