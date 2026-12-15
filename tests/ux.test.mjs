@@ -2,6 +2,8 @@ import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from '@playwright/test';
 import {defaults, inspectPage} from '../audit.mjs';
+import {auditPointer, auditRoute, auditUx} from '../index.mjs';
+import {auditKeyboard} from '../keyboard.mjs';
 
 let browser;
 before(async () => { browser = await chromium.launch({headless:true, executablePath:process.env.CHROMIUM_PATH}); });
@@ -17,6 +19,172 @@ test('ellipsis hides the brand tail from the icon but not from the clipping audi
       const findings = await page.evaluate(inspectPage,defaults);
       assert.ok(findings.some(f => f.check === 'text' && f.selector === '#brand'));
       assert.equal(findings.some(f => f.check === 'spacing' && f.selector === '#icon'),gap === 0,JSON.stringify({dir,gap,findings}));
+    }
+  } finally { await page.close(); }
+});
+
+const fixture = body => `<!doctype html><html lang="en"><body style="background:white;color:black">${body}</body></html>`;
+const checks = result => [...new Set(result.findings.map(f => f.check))].sort();
+
+test('UX checks distinguish broken and corrected rendered layouts', async () => {
+  const page = await browser.newPage({reducedMotion:'reduce'});
+  try {
+    for (const bad of [true,false]) {
+      await page.setContent(fixture(`
+        <article data-ui-component="panel" style="padding:8px ${bad ? 16 : 8}px 8px 8px;border:1px solid">
+          <h2 style="margin:0 0 ${bad ? 24 : 9}px">Title</h2>
+          <article style="border:${bad ? 1 : 0}px solid">Details</article>
+        </article>
+        <div role="toolbar" style="display:flex;gap:8px">
+          <button style="height:44px;width:80px">Save</button>
+          <button style="height:${bad ? 24 : 44}px;width:80px;text-align:${bad ? 'left' : 'center'}">Load</button>
+          <button style="height:44px;width:80px;margin-left:${bad ? 8 : 0}px">Close</button>
+        </div>
+        <div data-ui-column><div>Top</div><div style="margin-left:${bad ? 4 : 0}px">Bottom</div></div>
+        <div role="tooltip" style="position:fixed;top:0;right:${bad ? -16 : 0}px">Hint</div>
+        <select style="width:${bad ? 50 : 300}px;height:44px"><option>A</option><option>Long option label</option></select>
+      `));
+      const result = await auditUx(page,{touch:true,componentSelector:'article'});
+      assert.deepEqual(checks(result),bad ? ['centering','dropdown','edges','gap','insets','nested-frame','popup','row','target','title-gap'] : [],JSON.stringify(result.findings));
+    }
+  } finally { await page.close(); }
+});
+
+test('language, names, contrast, motion and copy use visible content', async () => {
+  const page = await browser.newPage({reducedMotion:'reduce'});
+  try {
+    for (const bad of [true,false]) {
+      await page.setContent(fixture(`
+        <h1>Reports</h1><p>${bad ? 'Reports' : 'June'}</p>
+        <small>${bad ? 'Work in progress' : 'May'}</small>
+        <div style="color:${bad ? '#aaa' : '#222'};transition:${bad ? 'all 300ms, width 0.1s' : 'opacity 120ms'}">Value</div>
+        <svg role="img" ${bad ? '' : 'aria-label="Sales"'} width="30" height="30"><rect width="30" height="30" fill="${bad ? '#aaa' : '#222'}"/></svg>
+        <div style="background-image:linear-gradient(white,black)">Unknown background</div>
+        <div data-ui-check-ignore><p>Preview</p><div role="img"></div></div>
+        <div hidden><small>Preview</small></div>
+        ${bad ? '<sup><a href="#n">1</a></sup>' : ''}
+      `).replace('lang="en"',bad ? '' : 'lang="en"'));
+      const result = await auditUx(page);
+      assert.deepEqual(checks(result),bad ? ['contrast','duplicate','duration','footnote','graphic','language','layout-transition','meta','reduced-motion'] : [],JSON.stringify(result.findings));
+      assert.equal(result.findings.filter(f => f.check === 'contrast').length,bad ? 2 : 0);
+      assert.equal(result.excluded.length,1);
+    }
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.setContent(fixture('<div style="transition:transform 150ms">Move</div>'));
+    assert.deepEqual(checks(await auditUx(page)),[]);
+  } finally { await page.close(); }
+});
+
+test('table and chart comparisons survive filtering and cross-page role changes', async () => {
+  const page = await browser.newPage();
+  try {
+    const chart = bad => fixture(`
+      <article data-ui-component="card" style="border-radius:${bad ? 8 : 0}px">Chart</article>
+      <div data-ui-plot style="height:30px"><div data-ui-bar style="width:${bad ? 5 : 100}px"><span data-ui-value>125</span></div></div>
+      <div data-ui-legend="sales" style="margin-top:${bad ? -10 : 0}px">
+        ${(bad ? ['b','a'] : ['a','b','c']).map(key => `<i data-ui-category="${key}" style="background:${bad ? 'red' : 'yellow'}">${key}</i>`).join('')}
+      </div>
+      <table><tbody><tr><td style="position:sticky;left:0;border-right:${bad ? 0 : 1}px solid">0</td><td>${bad ? '0' : '1'}</td></tr></tbody>
+      <tfoot><tr><td style="font-weight:${bad ? 'normal' : 'bold'}">Total</td></tr></tfoot></table>`);
+    await page.setContent(chart(false));
+    const reference = await auditUx(page);
+    assert.deepEqual(reference.findings,[]);
+    await page.setContent(chart(true));
+    const result = await auditUx(page,{reference});
+    assert.deepEqual(checks(result),['bar-label','category','legend-order','legend-overlap','role-style','sticky','total','zeros'],JSON.stringify(result.findings));
+    await page.setContent(chart(false).replace(/<i data-ui-category="b".*?<\/i>/,''));
+    assert.deepEqual(checks(await auditUx(page,{reference})),[]);
+  } finally { await page.close(); }
+});
+
+test('select labels, content, feedback and table details respect their declared roles', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const bad of [true,false]) {
+      await page.setContent(fixture(`
+        <label style="display:${bad ? 'inline' : 'block'}" for="year">Year</label>
+        <select id="year" style="width:100px;text-align:left"><option>2026</option></select>
+        <select style="width:100px;text-align:${bad ? 'right' : 'left'}"><option>2025</option></select>
+        <main data-ui-content="600" style="width:${bad ? 700 : 600}px;margin:${bad ? '0' : 'auto'}">
+          <div data-ui-empty>${bad ? '' : 'No results'}</div>
+          <p data-ui-motion="move" style="transition:opacity 120ms ${bad ? 'linear' : 'ease-in-out'}">Moving</p>
+          <p data-ui-motion="hover" style="transition:color ${bad ? 200 : 120}ms;color:rgba(0,0,0,${bad ? 0.2 : 0.9})">Feedback</p>
+          <div data-ui-legend="names" style="width:${bad ? 10 : 300}px;overflow:hidden">Legend</div>
+        </main>
+        <table><tr><td style="position:sticky;left:0;border-right:1px solid;width:100px">
+          <span aria-expanded="true" style="position:relative;top:${bad ? 10 : 0}px">+</span> Values
+        </td><td style="position:relative;left:${bad ? -20 : 0}px">12</td></tr></table>`));
+      const result = await auditUx(page);
+      assert.deepEqual(checks(result),bad ? ['content-center','content-width','contrast','dropdown-style','easing','empty','feedback-duration','legend-clip','row-toggle','select-label','sticky-overlap'] : [],JSON.stringify(result.findings));
+    }
+  } finally { await page.close(); }
+});
+
+test('neighbouring widths reveal vanished content, jumps and uneven grid rows', async () => {
+  const page = await browser.newPage({viewport:{width:321,height:640}});
+  try {
+    await page.setContent(fixture(`<style>
+      main{display:grid;grid-template-columns:2fr 1fr}
+      @media(max-width:320px){main{grid-template-columns:1fr 1fr;font-size:24px}#last{display:none}}
+    </style><main data-ui-grid="2:1" data-ui-measure="columns">
+      <div>A</div><div>B</div><div>C</div><div id="last" data-ui-measure="last">D</div>
+    </main>`));
+    const reference = await auditUx(page);
+    assert.deepEqual(reference.findings,[]);
+    await page.setViewportSize({width:320,height:640});
+    const result = await auditUx(page,{reference});
+    assert.deepEqual(checks(result),['jump','ratio','vanished','wrap'],JSON.stringify(result));
+  } finally { await page.close(); }
+});
+
+test('pointer samples distinguish stable feedback from movement and missing pressed styles', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const bad of [true,false]) {
+      await page.setContent(fixture(`<style>
+        button{appearance:none;border:0;width:100px;height:44px;outline:none;background:white;color:black}
+        button:hover{background:blue;transform:translateX(${bad ? 8 : 0}px)}
+        button:active{background:${bad ? 'blue' : 'red'}}
+      </style><button onclick="this.textContent++">0</button>`));
+      const result = await auditPointer(page,'button',{settleMs:0});
+      assert.deepEqual(checks(result),bad ? ['hover-shift','pressed'] : [],JSON.stringify(result));
+      assert.equal(await page.locator('button').innerText(),'2');
+    }
+  } finally { await page.close(); }
+});
+const baseURL = 'http://fixture.invalid/';
+test('route UX opt-in inspects popups after an interaction', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.route(baseURL,route => route.fulfill({contentType:'text/html',body:fixture(`<button onclick="document.querySelector('aside').hidden=false">Open</button><aside role="tooltip" hidden style="position:fixed;top:-10px">Help</aside>`)}));
+    for (const ux of [false,true]) {
+      const result = await auditRoute(page,{baseURL,route:'/',ux,repetitions:1,observationMs:0});
+      assert.deepEqual(checks(result),ux ? ['popup'] : []);
+    }
+  } finally { await page.close(); }
+});
+
+test('keyboard UX tracks reading order, tooltip visibility, arrow navigation and Escape focus', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const bad of [true,false]) {
+      await page.route(baseURL,route => route.fulfill({contentType:'text/html',body:fixture(`
+        <style>body{display:flex} :focus-visible{outline:3px solid blue}</style>
+        <button id="first" style="order:${bad ? 1 : 0}" aria-describedby="tip">Help</button>
+        <button id="openMenu" aria-haspopup="menu" aria-expanded="false">Menu</button>
+        <div role="tooltip" id="tip" ${bad ? 'hidden' : ''}>More help</div>
+        <div role="menu" id="list" hidden><span role="menuitem" tabindex="-1" id="one">One</span><span role="menuitem" tabindex="-1" id="two">Two</span></div>
+        <script>
+          openMenu.onclick = () => { list.hidden=false; openMenu.ariaExpanded='true'; one.focus(); };
+          document.onkeydown = event => {
+            if (event.key === 'ArrowDown' && ${!bad}) two.focus();
+            if (event.key === 'Escape') { list.hidden=true; openMenu.ariaExpanded='false'; ${bad ? 'first' : 'openMenu'}.focus(); }
+          };
+        </script>`)}));
+      const result = {findings:[]};
+      await auditKeyboard(page,{baseURL,route:'/',ux:true,keyboard:{activationMs:0},result});
+      assert.deepEqual(checks(result),bad ? ['focus-order','menu','menu-focus','tooltip'] : [],JSON.stringify(result));
+      await page.unroute(baseURL);
     }
   } finally { await page.close(); }
 });

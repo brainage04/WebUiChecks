@@ -4,6 +4,9 @@ import {join} from 'node:path';
 import {defaults, inspectPage, startObservation} from './audit.mjs';
 import {auditLoad, loadDefaults} from './load.mjs';
 import {auditKeyboard, keyboardDefaults} from './keyboard.mjs';
+import {auditUx} from './ux.mjs';
+export {auditUx};
+export {auditPointer} from './ux.mjs';
 export {network3G, sessionWindowShift} from './load.mjs';
 export {keyboardDefaults} from './keyboard.mjs';
 export {findSettingsControls,expectNoSettingsControls} from './settings-placement.mjs';
@@ -55,7 +58,16 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   for (const plan of interactions ?? []) {
     if (await page.locator(plan.selector).count() !== 1) throw new Error(`Interaction must match exactly one control: ${plan.selector}`);
   }
-  findings.push(...await page.evaluate(inspectPage,options));
+  const inspect = async () => {
+    findings.push(...await page.evaluate(inspectPage,options));
+    if (overrides.ux) {
+      const {findings:issues,excluded:skipped,...measurements} = await auditUx(page,{...options,reference:result.ux});
+      findings.push(...issues);
+      excluded.push(...skipped);
+      result.ux ??= measurements;
+    }
+  };
+  await inspect();
   const selectors = [controlSelector,...(interactions ?? []).map(plan => plan.selector)].join(',');
   const discovered = await page.locator(selectors).evaluateAll((elements, overrides) => elements.map((element,index) => ({
     index, tag:element.tagName,type:element.type, editable:element.isContentEditable,
@@ -116,12 +128,12 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
       await page.waitForTimeout(options.observationMs);
       if (page.url() !== new URL(route,baseURL).href || !await page.locator(selector).count()) {
         await page.evaluate(() => window.__uiCheckObservation?.stop());
-        findings.push(...await page.evaluate(inspectPage,options));
+        await inspect();
         resets.push({control:plan.selector ?? plan.index,repetition,reason:'Navigation or replaced control starts the next repetition from its route'});
         if (repetition + 1 < options.repetitions) await prepare();
         continue;
       }
-      findings.push(...await page.evaluate(inspectPage,options));
+      await inspect();
     }
     await page.evaluate(() => window.__uiCheckObservation?.stop());
   }
@@ -214,7 +226,7 @@ export function defineUiChecks(config) {
     const keyboard = config.keyboard ?? {};
     for (const geometry of profiles) for (const route of config.routes) test(`keyboard ${route} ${geometry.width}x${geometry.height}${geometry.touch ? ' touch' : ''}`, async ({playwright},testInfo) => {
       const result = {findings:[],resets:[],excluded:[],controls:0};
-      await runGenerated({playwright,testInfo,config,geometry,route,timeoutMs:timeoutPolicy.keyboardMs,run:page => retainPartialResult(result,() => auditKeyboard(page,{baseURL:config.baseURL,route,setup:config.setup,keyboard,result}))});
+      await runGenerated({playwright,testInfo,config,geometry,route,timeoutMs:timeoutPolicy.keyboardMs,run:page => retainPartialResult(result,() => auditKeyboard(page,{baseURL:config.baseURL,route,setup:config.setup,keyboard,ux:config.ux,result}))});
     });
   }
 }

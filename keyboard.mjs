@@ -91,7 +91,7 @@ function clipAround(state, padding) {
   return {x, y, width: Math.max(1, right - x), height: Math.max(1, bottom - y)};
 }
 
-export async function auditKeyboard(page, {baseURL, route, setup, keyboard, result}) {
+export async function auditKeyboard(page, {baseURL, route, setup, keyboard, ux = false, result}) {
   const options = {...keyboardDefaults, ...Object.fromEntries(Object.entries(keyboard ?? {}).filter(([, value]) => value !== undefined))};
   const findings = result.findings;
   const load = async () => {
@@ -158,6 +158,24 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, resu
     const clip = clipAround(state, options.ringPadding);
     const focused = await page.screenshot({clip, animations: 'disabled'});
     const target = page.locator(`[${marker}="${state.key}"]`);
+    if (ux) {
+      const stop = await target.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        const tips = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
+          .map(id => document.getElementById(id)).filter(node => node?.matches('[role="tooltip"]'));
+        return {x:box.left+scrollX,y:box.top+scrollY,width:box.width,height:box.height,
+          rtl:getComputedStyle(el).direction === 'rtl',fixed:getComputedStyle(el).position === 'fixed',
+          missingTip:tips.some(tip => !tip.checkVisibility({opacityProperty:true,visibilityProperty:true}))};
+      });
+      const positions = result.keyboard.positions ??= [];
+      const last = positions.at(-1);
+      if (last && !last.fixed && !stop.fixed && last.rtl === stop.rtl) {
+        const backwards = stop.rtl ? stop.x >= last.x+last.width : stop.x+stop.width <= last.x;
+        if (stop.y+stop.height <= last.y || (backwards && stop.y < last.y+last.height)) findings.push({check:'focus-order',selector:state.selector,message:`Tab moves backwards from ${last.selector}`});
+      }
+      positions.push({selector:state.selector,...stop});
+      if (stop.missingTip) findings.push({check:'tooltip',selector:state.selector,message:'Described tooltip is hidden on keyboard focus'});
+    }
     await target.evaluate(element => element.blur());
     const unfocused = await page.screenshot({clip, animations: 'disabled'});
     await target.evaluate(element => element.focus({preventScroll: true}));
@@ -225,9 +243,34 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, resu
       }
     }
     if (!opened.length && advertised !== null && advertised !== 'false' && expandedAfter === 'true') {
+      if (ux && ['menu','true','listbox'].includes(advertised)) {
+        const menuState = () => page.evaluate(() => {
+          const active = document.activeElement;
+          const item = document.getElementById(active.getAttribute('aria-activedescendant')) ?? active;
+          const menu = item.closest('[role="menu"],[role="listbox"]');
+          if (!menu) return null;
+          const items = [...menu.querySelectorAll('[role^="menuitem"],[role="option"]')].filter(el => el.checkVisibility({visibilityProperty:true}) && !el.matches(':disabled,[aria-disabled="true"]'));
+          return {index:items.indexOf(item),count:items.length,multi:menu.getAttribute('aria-multiselectable') === 'true',
+            delayed:item.getAnimations().some(animation => animation instanceof CSSTransition && animation.effect.getTiming().duration > 0)};
+        });
+        const beforeArrow = await menuState();
+        await page.keyboard.press('ArrowDown');
+        const next = await menuState();
+        if (!next || next.index < 0 || (next.count > 1 && next.index === beforeArrow?.index && next.index < next.count-1)) findings.push({check:'menu',selector:description,message:'ArrowDown does not move to a menu item'});
+        if (next?.delayed) findings.push({check:'menu-motion',selector:description,message:'Keyboard highlight transitions after ArrowDown'});
+        if (next?.multi && next.count > 1 && next.index >= 0) {
+          await page.keyboard.press('Space');
+          if (await menuState()) {
+            await page.keyboard.press(next.index ? 'ArrowUp' : 'ArrowDown');
+            await page.keyboard.press('Space');
+          }
+          if (!await menuState()) findings.push({check:'multi-select',selector:description,message:'Multi-select closed during selection'});
+        }
+      }
       await page.keyboard.press('Escape');
       await page.waitForTimeout(options.activationMs);
       if (await control.getAttribute('aria-expanded') === 'true') findings.push({check: 'keyboard', selector: description, message: 'Escape does not close the popup'});
+      else if (ux && !await control.evaluate(el => el === document.activeElement)) findings.push({check:'menu-focus',selector:description,message:'Escape did not return focus to the trigger'});
     }
   }
   return result;

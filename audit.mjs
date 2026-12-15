@@ -17,7 +17,15 @@ export function inspectPage(options) {
   const visible = element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden';
   const ignored = element => element.closest('[data-ui-check-ignore]');
   const rect = element => element.getBoundingClientRect();
-  const textRects = (element, table, trimWhitespace = false) => {
+  const clientBox = element => {
+    const bounds = rect(element);
+    const scaleX = element.offsetWidth ? bounds.width / element.offsetWidth : 1;
+    const scaleY = element.offsetHeight ? bounds.height / element.offsetHeight : 1;
+    const left = bounds.left + element.clientLeft * scaleX;
+    const top = bounds.top + element.clientTop * scaleY;
+    return {left, top, right:left + element.clientWidth * scaleX, bottom:top + element.clientHeight * scaleY};
+  };
+  const textRects = (element, table, forIcon = false) => {
     const boxes = [];
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
@@ -25,11 +33,31 @@ export function inspectPage(options) {
       if (!node.textContent.trim() || node.parentElement.closest('svg,[data-ui-icon]') || ignored(node.parentElement) || !visible(node.parentElement)) continue;
       if (table && node.parentElement.closest('table,[role="table"]') !== table) continue;
       const range = document.createRange();
-      if (trimWhitespace) {
-        range.setStart(node,node.textContent.search(/\S/));
-        range.setEnd(node,node.textContent.trimEnd().length);
-      } else range.selectNodeContents(node);
-      boxes.push(...[...range.getClientRects()].filter(box => box.width && box.height));
+      if (!forIcon) {
+        range.selectNodeContents(node);
+        boxes.push(...[...range.getClientRects()].filter(box => box.width && box.height));
+        continue;
+      }
+      range.setStart(node,node.textContent.search(/\S/));
+      range.setEnd(node,node.textContent.trimEnd().length);
+      let left = -Infinity, top = -Infinity, right = Infinity, bottom = Infinity;
+      for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+        const style = getComputedStyle(parent);
+        if (style.display === 'inline' || style.display === 'contents' || style.overflow === 'visible') continue;
+        const clip = clientBox(parent);
+        if (style.overflowX !== 'visible') {
+          left = Math.max(left,clip.left);
+          right = Math.min(right,clip.right);
+        }
+        if (style.overflowY !== 'visible') {
+          top = Math.max(top,clip.top);
+          bottom = Math.min(bottom,clip.bottom);
+        }
+      }
+      for (const box of range.getClientRects()) {
+        const clipped = {left:Math.max(left,box.left),right:Math.min(right,box.right),top:Math.max(top,box.top),bottom:Math.min(bottom,box.bottom)};
+        if (clipped.right > clipped.left && clipped.bottom > clipped.top) boxes.push(clipped);
+      }
     }
     return boxes;
   };
@@ -40,13 +68,7 @@ export function inspectPage(options) {
     const overflowX = element.scrollWidth > element.clientWidth + options.tolerance && element.clientWidth && !['auto', 'scroll'].includes(style.overflowX);
     const overflowY = element.scrollHeight > element.clientHeight + options.tolerance && element.clientHeight && ['hidden', 'clip'].includes(style.overflowY);
     if (overflowX || overflowY) {
-      const bounds = rect(element);
-      const scaleX = element.offsetWidth ? bounds.width / element.offsetWidth : 1;
-      const scaleY = element.offsetHeight ? bounds.height / element.offsetHeight : 1;
-      const left = bounds.left + element.clientLeft * scaleX;
-      const top = bounds.top + element.clientTop * scaleY;
-      const right = left + element.clientWidth * scaleX;
-      const bottom = top + element.clientHeight * scaleY;
+      const {left,top,right,bottom} = clientBox(element);
       const boxes = textRects(element);
       if (overflowX && boxes.some(box => box.left < left - options.tolerance || box.right > right + options.tolerance)) add('text', element, 'Content overflows or is horizontally clipped');
       if (overflowY && boxes.some(box => box.top < top - options.tolerance || box.bottom > bottom + options.tolerance)) add('text', element, 'Content is vertically clipped');
@@ -268,8 +290,15 @@ export function startObservation({selector, options, reportBinding, expectedChan
   const shifted = new Set();
   const reportedErrors = new Map();
   const sourceURL = location.href;
+  const width = document.documentElement.clientWidth;
+  let widthChanged = false;
   const sample = () => {
     if (location.href !== sourceURL) { active = false; return; }
+    const currentWidth = document.documentElement.clientWidth;
+    if (!widthChanged && Math.abs(currentWidth - width) > options.tolerance) {
+      report({check:'shift', selector:'html', message:`Page width changed from ${width}px to ${currentWidth}px`});
+      widthChanged = true;
+    }
     for (const [element, before] of baseline) {
       if (shifted.has(element)) continue;
       const current = element.isConnected ? element : before.path.id ? document.getElementById(before.path.id) : document.querySelector(before.path.selector);

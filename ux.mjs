@@ -1,0 +1,354 @@
+import {defaults} from './audit.mjs';
+
+export async function auditUx(page, {touch = false, tolerance = defaults.tolerance, componentSelector = defaults.componentSelector, reference} = {}) {
+  if (!Number.isFinite(tolerance) || tolerance < 0) throw new Error('tolerance must be a nonnegative finite number');
+  const result = await page.evaluate(inspectUx, {touch,tolerance,componentSelector,reference,hiddenSize:defaults.visuallyHiddenSize});
+  const unnamed = await page.getByRole('img',{name:'',exact:true}).evaluateAll(images => images
+    .filter(image => !image.closest('[data-ui-check-ignore]'))
+    .map(image => image.id ? `#${image.id}` : image.localName));
+  for (const selector of unnamed) result.findings.push({check:'graphic',selector,message:'Graphic has no accessible name'});
+  return result;
+}
+
+function inspectUx({touch,tolerance,componentSelector,reference,hiddenSize}) {
+  const findings = [], excluded = [], roles = new Map(), categories = new Map(), legends = new Map(), geometry = new Map();
+  const label = el => el.id ? `#${CSS.escape(el.id)}` : el.localName + [...el.classList].map(name => `.${CSS.escape(name)}`).join('');
+  const add = (check,el,message) => findings.push({check,selector:label(el),message});
+  const visible = el => !el.closest('[data-ui-check-ignore]') && el.checkVisibility({opacityProperty:true,visibilityProperty:true}) && el.getClientRects().length;
+  const rect = el => el.getBoundingClientRect();
+  const differs = (a,b) => Math.abs(a-b) > tolerance;
+  const children = el => [...el.children].filter(visible);
+  const text = el => el.innerText.trim().replace(/\s+/g,' ');
+  const previousValue = (group,key) => reference && Object.hasOwn(reference[group],key) ? reference[group][key] : undefined;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const minimumTarget = 44, maxDurationMs = 300, msPerSecond = 1000;
+  const minTextContrast = 4.5, minGraphicContrast = 3;
+  const layout = /^(?:all|(?:min-|max-)?(?:width|height|block-size|inline-size)|(?:padding|margin|inset|grid|flex|border-width)(?:-|$).*|top|left|bottom|right|gap|row-gap|column-gap|font-size|line-height)$/;
+  const motion = /^(?:transform|translate|rotate|scale)$/;
+  const colors = new Map();
+  const dropdowns = new Map();
+  const pixel = new OffscreenCanvas(1,1).getContext('2d',{willReadFrequently:true});
+  // https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html#dfn-relative-luminance
+  function rgba(color) {
+    if (!colors.has(color)) {
+      pixel.clearRect(0,0,1,1);
+      pixel.fillStyle = color;
+      pixel.fillRect(0,0,1,1);
+      const maxChannel = 255;
+      colors.set(color,Array.from(pixel.getImageData(0,0,1,1).data,channel => channel/maxChannel));
+    }
+    return colors.get(color);
+  }
+  function luminance([r,g,b]) {
+    const linear = channel => channel <= 0.04045 ? channel/12.92 : ((channel+0.055)/1.055)**2.4;
+    return 0.2126*linear(r)+0.7152*linear(g)+0.0722*linear(b);
+  }
+  function blend(top,base) {
+    const alpha = top[3];
+    return alpha === 1 ? top : [0,1,2].map(i => top[i]*alpha+base[i]*(1-alpha));
+  }
+  function contrast(el,color,minimum) {
+    const layers = [];
+    let base;
+    for (let node = el; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.opacity !== '1' || style.mixBlendMode !== 'normal' || style.filter !== 'none') return false;
+      if (base) continue;
+      if (style.backgroundImage !== 'none') return false;
+      const layer = rgba(style.backgroundColor);
+      if (layer[3] === 1) base = layer;
+      else if (layer[3]) layers.push(layer);
+    }
+    if (!base && getComputedStyle(document.documentElement).colorScheme !== 'normal') return false;
+    base ??= rgba('white');
+    while (layers.length) base = blend(layers.pop(),base);
+    const foreground = luminance(blend(rgba(color),base)), background = luminance(base);
+    const ratio = (Math.max(foreground,background)+0.05)/(Math.min(foreground,background)+0.05);
+    if (ratio < minimum) add('contrast',el,`Contrast ${ratio.toFixed(2)}:1 is below ${minimum}:1`);
+    return true;
+  }
+  function transitions(el,style) {
+    const durations = style.transitionDuration.split(',').map(value => parseFloat(value)*msPerSecond);
+    for (const [index,property] of style.transitionProperty.split(', ').entries()) {
+      const ms = durations[index % durations.length];
+      if (!ms || property === 'none') continue;
+      if (ms >= maxDurationMs) add('duration',el,`${property} takes ${ms}ms, expected less than ${maxDurationMs}ms`);
+      if (layout.test(property)) add('layout-transition',el,`Transition includes ${property}`);
+      const phase = el.dataset.uiMotion;
+      if (phase) {
+        const easing = style.transitionTimingFunction.split(/,\s*(?![^()]*\))/);
+        const expected = {enter:'ease-out',leave:'ease-out',move:'ease-in-out'}[phase];
+        if (expected && easing[index % easing.length] !== expected) add('easing',el,`${phase} should use ${expected}`);
+        const minFeedbackMs = 100, maxFeedbackMs = 160;
+        if (['press','hover'].includes(phase) && (ms < minFeedbackMs || ms > maxFeedbackMs)) add('feedback-duration',el,`${phase} takes ${ms}ms, expected ${minFeedbackMs} to ${maxFeedbackMs}ms`);
+      }
+      if (reduced && (layout.test(property) || motion.test(property))) add('reduced-motion',el,`${property} still transitions with reduced motion`);
+    }
+  }
+  function component(el,style,box) {
+    const role = el.dataset.uiComponent || `${el.localName}.${el.className}`;
+    const values = {fontSize:style.fontSize,padding:style.padding,radius:style.borderRadius};
+    const baseline = roles.get(role) ?? (reference?.width === innerWidth && previousValue('roles',role));
+    if (baseline) {
+      for (const key of Object.keys(values)) if (values[key] !== baseline[key]) add('role-style',el,`${role} ${key} is ${values[key]}, expected ${baseline[key]}`);
+    }
+    if (!roles.has(role)) roles.set(role,values);
+    const content = children(el).filter(child => !['fixed','absolute'].includes(getComputedStyle(child).position));
+    if (content.length) {
+      const boxes = content.map(rect);
+      const left = Math.min(...boxes.map(b => b.left))-box.left;
+      const right = box.right-Math.max(...boxes.map(b => b.right));
+      if (differs(left,right)) add('insets',el,`Content insets are ${left}px and ${right}px`);
+      if (content[0].matches('h1,h2,h3,h4,h5,h6,[role="heading"]') && boxes.length > 1) {
+        const above = boxes[0].top-box.top, below = boxes[1].top-boxes[0].bottom;
+        if (below >= 0 && differs(above,below)) add('title-gap',content[0],`Title gaps are ${above}px and ${below}px`);
+      }
+    } else if (differs(parseFloat(style.paddingLeft),parseFloat(style.paddingRight))) add('insets',el,`Horizontal padding is ${style.paddingLeft} and ${style.paddingRight}`);
+    if (el.parentElement.matches(componentSelector)) {
+      const parent = getComputedStyle(el.parentElement);
+      const framed = s => parseFloat(s.borderTopWidth) > 0 || s.boxShadow !== 'none';
+      if (framed(style) && framed(parent)) add('nested-frame',el,'Nested components both have borders or shadows');
+    }
+  }
+  function row(el) {
+    const items = children(el);
+    let previous, gap;
+    for (const item of items) {
+      const box = rect(item);
+      if (previous && box.top < previous.bottom && box.bottom > previous.top) {
+        if (differs(box.height,previous.height) || differs(box.top+box.height/2,previous.top+previous.height/2)) add('row',item,`Height/centre ${box.height}/${box.top+box.height/2}px vs ${previous.height}/${previous.top+previous.height/2}px`);
+        const distance = Math.max(box.left-previous.right,previous.left-box.right);
+        if (gap !== undefined && differs(gap,distance)) add('gap',item,`Row gap ${distance}px vs ${gap}px`);
+        gap = distance;
+      } else gap = undefined;
+      previous = box;
+    }
+  }
+  function grid(el) {
+    const boxes = children(el).map(rect);
+    if (!boxes.length) return;
+    const rows = [];
+    for (const box of boxes) {
+      const last = rows.at(-1);
+      if (!last || differs(last[0].top,box.top)) rows.push([box]);
+      else last.push(box);
+    }
+    const columns = rows[0].length;
+    if (rows.some(line => line.length !== columns)) add('wrap',el,`Items per row: ${rows.map(line => line.length).join(', ')}`);
+    if (el.dataset.uiGrid) {
+      const ratios = el.dataset.uiGrid.split(':').map(Number);
+      if (ratios.some(value => !Number.isFinite(value) || value <= 0)) throw new Error(`Invalid width ratio on ${label(el)}`);
+      if (columns > 1 && (columns !== ratios.length || rows.some(line => line.some((box,i) => differs(box.width,line[0].width*ratios[i]/ratios[0]))))) add('ratio',el,`Expected ${el.dataset.uiGrid}, measured ${rows[0].map(box => box.width).join(':')}`);
+    }
+  }
+  if (!document.documentElement.lang.trim()) add('language',document.documentElement,'Missing page language');
+  for (const el of document.body.querySelectorAll('*')) {
+    if (!visible(el)) continue;
+    const style = getComputedStyle(el), box = rect(el);
+    if (el.matches('[role="menu"],[role="tooltip"],[role="listbox"]:not(select),:popover-open') && (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight)) add('popup',el,`Popup bounds ${box.left},${box.top} to ${box.right},${box.bottom} exceed ${innerWidth}x${innerHeight}`);
+    if (el.matches(componentSelector)) component(el,style,box);
+    if (el.matches('[data-ui-grid]')) grid(el);
+    if (el.dataset.uiMeasure) {
+      const key = el.dataset.uiMeasure;
+      if (geometry.has(key)) throw new Error(`Duplicate data-ui-measure: ${key}`);
+      const values = {left:box.left,right:box.right,width:box.width,height:box.height,fontSize:parseFloat(style.fontSize),paddingLeft:parseFloat(style.paddingLeft),paddingRight:parseFloat(style.paddingRight)};
+      geometry.set(key,values);
+      const previous = previousValue('geometry',key);
+      if (previous && Math.abs(reference.width-innerWidth) === 1) {
+        for (const name of ['fontSize','paddingLeft','paddingRight']) if (differs(values[name],previous[name])) add('jump',el,`${name} changed from ${previous[name]} to ${values[name]}px across adjacent widths`);
+      }
+      if (!box.width || !box.height) add('vanished',el,`Measured ${box.width}x${box.height}px`);
+    }
+    if (el.matches('[role="toolbar"],[role="tablist"],[data-ui-row]')) row(el);
+    if (el.matches('[data-ui-column]')) {
+      const boxes = children(el).map(rect);
+      for (const b of boxes.slice(1)) if (differs(b.left,boxes[0].left) || differs(b.right,boxes[0].right)) add('edges',el,`Edge offsets ${b.left-boxes[0].left}px and ${b.right-boxes[0].right}px`);
+    }
+    if (el.matches('button,[role="button"]') && !el.children.length && el.textContent.trim()) {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const content = range.getBoundingClientRect();
+      const dx = content.left+content.width/2-box.left-box.width/2, dy = content.top+content.height/2-box.top-box.height/2;
+      if (content.width && (differs(dx,0) || differs(dy,0))) add('centering',el,`Label centre offset ${dx}px, ${dy}px`);
+    }
+    if (touch && el.matches('a[href],button,input,textarea,select,summary,[role="button"],[role="link"],[role="checkbox"],[role="switch"],[role="tab"],[role="option"],[role="menuitem"],[tabindex]:not([tabindex^="-"])') && !el.matches(':disabled,[aria-disabled="true"]')) {
+      const boxes = [box,...Array.from(el.labels ?? []).filter(visible).map(rect)];
+      if (boxes.every(b => b.width < minimumTarget || b.height < minimumTarget)) add('target',el,`Target ${box.width}x${box.height}px is below ${minimumTarget}x${minimumTarget}px`);
+    }
+    if (style.transitionDuration !== '0s') transitions(el,style);
+    if (reduced && style.animationName !== 'none' && el.getAnimations().some(animation => animation.effect.getKeyframes().some(frame => Object.keys(frame).some(key => motion.test(key) || layout.test(key))))) add('reduced-motion',el,'Animation still moves with reduced motion');
+    if (el.matches('select,[role="combobox"],[role="option"],[role="listbox"]') && el.clientWidth && el.scrollWidth > el.clientWidth+tolerance) add('dropdown',el,`Value needs ${el.scrollWidth}px in ${el.clientWidth}px`);
+    if (el.matches('select,[role="combobox"],[role="listbox"],[role="option"]')) {
+      const role = el.getAttribute('role') ?? el.localName;
+      const format = {align:style.textAlign,border:parseFloat(style.borderTopWidth) ? style.borderTopColor : 'none'};
+      const peer = dropdowns.get(role);
+      if (peer && (format.align !== peer.align || format.border !== peer.border)) add('dropdown-style',el,`${role} alignment or border differs from its peers`);
+      if (!peer) dropdowns.set(role,format);
+    }
+    if (el.matches('select')) {
+      for (const name of el.labels) {
+        if (!visible(name)) continue;
+        const walker = document.createTreeWalker(name,NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          if (!node.textContent.trim() || node.parentElement.closest('select') || !visible(node.parentElement)) continue;
+          range.selectNodeContents(node);
+          const bounds = range.getBoundingClientRect();
+          if (bounds.width > hiddenSize && bounds.height > hiddenSize && bounds.bottom > box.top && bounds.top < box.bottom) {
+            add('select-label',el,'Label and select value share a row');
+            break;
+          }
+        }
+      }
+      pixel.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const width = Math.max(0,...Array.from(el.options,option => pixel.measureText(option.label).width));
+      const available = el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+      if (width > available+tolerance) add('dropdown',el,`Longest option needs ${width.toFixed(1)}px in ${available}px`);
+    }
+    if (el.matches('[data-ui-empty]') && !text(el)) add('empty',el,'Empty result has no explanation');
+    if (el.matches('[data-ui-legend]') && (el.scrollWidth > el.clientWidth+tolerance || el.scrollHeight > el.clientHeight+tolerance)) add('legend-clip',el,'Legend exceeds its container');
+    if (el.matches('[data-ui-content]')) {
+      const left = box.left, right = document.documentElement.clientWidth-box.right;
+      if (differs(left,right)) add('content-center',el,`Content margins are ${left}px and ${right}px`);
+      const cap = Number(el.dataset.uiContent);
+      if (el.dataset.uiContent && (!Number.isFinite(cap) || cap <= 0)) throw new Error(`Invalid content width on ${label(el)}`);
+      if (cap && box.width > cap+tolerance) add('content-width',el,`Width ${box.width}px exceeds ${cap}px`);
+    }
+    if (el.matches('table,[role="table"]')) {
+      const zeros = [...el.querySelectorAll('td,[role="cell"]')].filter(cell => visible(cell) && cell.closest('table,[role="table"]') === el && text(cell) === '0');
+      if (zeros.length > 1) add('zeros',el,`${zeros.length} cells show zero`);
+    }
+    if (el.matches('h1,h2,h3,h4,h5,h6,p,figcaption,caption,small,[role="heading"]')) {
+      const value = text(el), previous = el.previousElementSibling;
+      if (value && previous instanceof HTMLElement && visible(previous) && text(previous) === value) add('duplicate',el,'Text repeats the preceding element');
+      if (/^(?:preview|work in progress)[.!]?$/i.test(value)) add('meta',el,'Visible draft label');
+    }
+    if (el.matches('a[role="doc-noteref"],sup a[href^="#"]')) add('footnote',el,'Footnote marker in visible copy');
+    if (el.dataset.uiCategory) {
+      const category = el.dataset.uiCategory;
+      const color = el instanceof SVGElement ? style.fill : style.backgroundColor;
+      const expected = categories.get(category) ?? previousValue('categories',category);
+      if (expected && expected !== color) add('category',el,`${category} uses ${color} instead of ${expected}`);
+      if (!categories.has(category)) categories.set(category,color);
+    }
+    if (el.dataset.uiLegend) {
+      const key = el.dataset.uiLegend;
+      const order = [...el.querySelectorAll('[data-ui-category]')].filter(visible).map(item => item.dataset.uiCategory);
+      const previous = legends.get(key) ?? previousValue('legends',key);
+      if (previous) {
+        const common = order.filter(item => previous.includes(item));
+        if (common.some((item,i) => i && previous.indexOf(item) < previous.indexOf(common[i-1]))) add('legend-order',el,`Legend order changed to ${order.join(', ')}`);
+      }
+      legends.set(key,order);
+      const plot = el.parentElement.querySelector('[data-ui-plot]');
+      if (plot && visible(plot)) {
+        const b = rect(plot);
+        if (box.left < b.right && box.right > b.left && box.top < b.bottom && box.bottom > b.top) add('legend-overlap',el,'Legend overlaps plot');
+      }
+    }
+    if (el.matches('[data-ui-bar]')) {
+      const value = el.querySelector('[data-ui-value]');
+      if (value && visible(value)) {
+        const range = document.createRange();
+        range.selectNodeContents(value);
+        const b = range.getBoundingClientRect();
+        if (b.left < box.left-tolerance || b.right > box.right+tolerance) add('bar-label',value,`Label bounds ${b.left} to ${b.right}px exceed bar ${box.left} to ${box.right}px`);
+      }
+    }
+    if (el.matches('tfoot td,tfoot th,[data-ui-total]')) {
+      const peer = el.closest('table')?.tBodies[0]?.rows[0]?.cells[el.cellIndex];
+      if (peer && visible(peer) && Number(style.fontWeight) <= Number(getComputedStyle(peer).fontWeight) && !parseFloat(style.borderTopWidth)) add('total',el,'Total has neither extra weight nor a top rule');
+    }
+    if (el.matches('tr [aria-expanded]')) {
+      const cell = el.closest('td,th');
+      if (cell) {
+        const walker = document.createTreeWalker(cell,NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          if (!node.textContent.trim() || el.contains(node) || !visible(node.parentElement)) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const bounds = range.getBoundingClientRect();
+          const offset = box.top+box.height/2-bounds.top-bounds.height/2;
+          if (differs(offset,0)) add('row-toggle',el,`Toggle centre offset ${offset}px`);
+          break;
+        }
+      }
+    }
+    if (el.matches('td,th') && style.position === 'sticky' && (style.left !== 'auto' || style.right !== 'auto')) {
+      const divider = style.left !== 'auto' ? style.borderRightWidth : style.borderLeftWidth;
+      if (!parseFloat(divider) && style.boxShadow === 'none') add('sticky',el,'Sticky column has no divider');
+      for (const cell of el.parentElement.cells) {
+        if (cell === el || !visible(cell) || !/^[\s\d.,%+\-−$£€]+$/.test(text(cell))) continue;
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        const b = range.getBoundingClientRect();
+        if (b.left < box.right && b.right > box.left) add('sticky-overlap',cell,'Number overlaps the sticky column');
+      }
+    }
+    if (box.width <= hiddenSize || box.height <= hiddenSize || el.closest(':disabled,[aria-disabled="true"]')) continue;
+    const graphic = el.matches('svg[role="img"] :is(path,rect,circle,polygon,ellipse)') && style.fill !== 'none' && !style.fill.startsWith('url(');
+    const hasText = [...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+    if ((graphic || hasText) && !contrast(el,graphic ? style.fill : style.color,graphic ? minGraphicContrast : minTextContrast)) excluded.push({selector:label(el),reason:'Contrast requires pixel sampling'});
+  }
+  if (reference) for (const key of Object.keys(reference.geometry)) {
+    if (!geometry.has(key)) findings.push({check:'vanished',selector:`[data-ui-measure="${CSS.escape(key)}"]`,message:`No visible box at ${innerWidth}px`});
+  }
+  return {excluded,findings,width:innerWidth,height:innerHeight,devicePixelRatio,roles:Object.fromEntries(roles),categories:Object.fromEntries(categories),legends:Object.fromEntries(legends),geometry:Object.fromEntries(geometry)};
+}
+
+export async function auditPointer(page,selector,{touch = false,settleMs = defaults.observationMs,tolerance = defaults.tolerance} = {}) {
+  if (![settleMs,tolerance].every(value => Number.isFinite(value) && value >= 0)) throw new Error('settleMs and tolerance must be nonnegative finite numbers');
+  const target = page.locator(selector);
+  if (await target.count() !== 1) throw new Error(`Pointer check needs one control: ${selector}`);
+  await target.scrollIntoViewIfNeeded();
+  const findings = [], samples = [];
+  const sample = async state => {
+    await page.waitForTimeout(settleMs);
+    const data = await target.evaluate(el => {
+      const style = getComputedStyle(el);
+      const {x,y,width,height} = el.getBoundingClientRect();
+      const tooltip = [...document.querySelectorAll('[role="tooltip"]')].find(tip => tip.checkVisibility({opacityProperty:true,visibilityProperty:true}) && !tip.closest('[data-ui-check-ignore]'));
+      const appearance = [style.color,style.backgroundColor,style.borderColor,style.boxShadow,style.opacity,style.transform,style.outline,style.textDecoration];
+      return {x,y,width,height,appearance,tooltip:tooltip?.getBoundingClientRect().toJSON()};
+    });
+    samples.push({state,...data});
+    return data;
+  };
+  const add = (check,message) => findings.push({check,selector,message});
+  await page.mouse.move(-1,-1);
+  const idle = await sample('idle');
+  const x = idle.x+idle.width/2, y = idle.y+idle.height/2;
+  const overTarget = x => target.evaluate((el,{x,y}) => el.contains(document.elementFromPoint(x,y)),{x,y});
+  await page.mouse.move(x,y);
+  const hover = await sample('hover');
+  const same = (a,b) => a.appearance.every((value,i) => value === b.appearance[i]);
+  if (touch && !same(idle,hover)) add('touch-hover','Hover changed appearance in a touch context');
+  if (!touch && same(idle,hover) && !hover.tooltip) add('hover','Hover did not change control appearance');
+  if (['x','y','width','height'].some(key => Math.abs(idle[key]-hover[key]) > tolerance)) add('hover-shift','Hover moved or resized the hit area');
+  if (!await overTarget(x)) {
+    add('pointer','Pointer no longer hits the control');
+    return {findings,samples};
+  }
+  if (!touch) {
+    await page.mouse.down();
+    try {
+      const pressed = await sample('pressed');
+      if (same(hover,pressed)) add('pressed','Press did not change control appearance');
+    } finally { await page.mouse.up(); }
+  } else await target.tap();
+  await sample('click');
+  const nextX = x+idle.width/4;
+  await page.mouse.move(nextX,y);
+  await sample('move');
+  if (!await overTarget(nextX)) {
+    add('pointer','Pointer no longer hits the control after click');
+    return {findings,samples};
+  }
+  if (touch) await target.tap();
+  else await page.mouse.click(nextX,y);
+  await sample('second-click');
+  if (hover.tooltip && samples.slice(2).some(s => !s.tooltip || Math.abs(s.tooltip.x-hover.tooltip.x) > tolerance || Math.abs(s.tooltip.y-hover.tooltip.y) > tolerance)) add('tooltip-shift','Tooltip moved or disappeared during pointer interaction');
+  return {findings,samples};
+}
