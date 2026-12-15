@@ -159,6 +159,37 @@ test('visible frames, player copy, compound headings and control edges use paint
   } finally { await page.close(); }
 });
 
+test('card grids stretch peers, keep their content at the top and use one gap', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const [style,expected] of [
+      ['',[]],
+      ['align-items:start',['card-row']],
+      ['row-gap:24px',['card-gap']],
+      ['column-gap:normal',['card-gap']],
+    ]) {
+      await page.setContent(fixture(`
+        <style>.note-card {padding:12px;border:1px solid}</style>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;${style}">
+          <article class="note-card"><div>Short</div></article>
+          <article class="note-card"><div>Longer<br>description</div></article>
+          <article class="note-card"><div>Last</div></article>
+        </div>
+      `));
+      const result = await auditUx(page);
+      assert.deepEqual(checks(result),expected,JSON.stringify(result.findings));
+    }
+    await page.setContent(fixture(`
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <article class="card" style="display:grid;align-content:center"><div>Short</div></article>
+        <article class="card"><div>Longer<br>description</div></article>
+        <article class="card" data-ui-center="row" style="min-height:120px"><div>Last</div></article>
+      </div>
+    `));
+    assert.deepEqual(checks(await auditUx(page)),['card-center','card-height','card-top']);
+  } finally { await page.close(); }
+});
+
 test('a tight card still exposes a stretched row and case boundaries may fall at line ends', async () => {
   const page = await browser.newPage();
   try {
