@@ -66,6 +66,22 @@ test('panels distinguish unequal axes from equal spacing and automatic centring'
   } finally { await page.close(); }
 });
 
+test('rendered copy separates sentences and breaks drawer names between words', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const bad of [true,false]) {
+      await page.setContent(fixture(`
+        <p>Observed <time>24 November 2026</time>.${bad ? '' : ' '}In-store prices differ.</p>
+        <p>Use 1.5 kg. Visit example.org.</p>
+        <nav><a style="display:block;font:16px monospace;width:19ch;overflow-wrap:anywhere">Conversation${bad ? '' : '<wbr>'}Exporter</a></nav>
+        <dialog open><a style="display:block;font:16px monospace;width:19ch;overflow-wrap:anywhere">RevengeVencord${bad ? '' : '<wbr>'}PluginTemplate</a></dialog>
+      `));
+      const result = await auditUx(page);
+      assert.deepEqual(result.findings.map(f => f.check).sort(),bad ? ['mid-word','mid-word','sentence-space'] : []);
+    }
+  } finally { await page.close(); }
+});
+
 test('language, names, contrast, motion and copy use visible content', async () => {
   const page = await browser.newPage({reducedMotion:'reduce'});
   try {
