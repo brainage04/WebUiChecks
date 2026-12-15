@@ -124,8 +124,11 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     function finish() {
       const fits = length <= width+tolerance;
       if (split && (url ? fits : split.illegal || (command && fits))) {
-        if (url) add('url-wrap',el,`"${el.textContent}" breaks inside "${token}" at ${split.index}`);
-        else add('code-wrap',el,`"${token}" wraps at ${split.index} (${length}px in ${width}px)`);
+        if (url) {
+          add('url-wrap',el,`"${el.textContent}" breaks inside "${token}" at ${split.index}`);
+          return true;
+        }
+        add('code-wrap',el,`"${token}" wraps at ${split.index} (${length}px in ${width}px)`);
       }
       token = '';
       previous = split = undefined;
@@ -147,7 +150,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
         range.setEnd(node,i+1);
         const current = range.getBoundingClientRect();
         if (!current.width) continue;
-        if (url && (/[/?&#=]$/.test(token) || /[.-]/.test(char))) finish();
+        if (url && (/[/?&#=]$/.test(token) || /[.-]/.test(char)) && finish()) return;
         if (previous && current.top >= previous.bottom) {
           const illegal = !token.endsWith('/') && !/\p{Lu}/u.test(char);
           if (!split || illegal) split = {index:token.length,illegal};
