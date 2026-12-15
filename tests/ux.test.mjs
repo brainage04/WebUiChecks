@@ -187,6 +187,14 @@ test('card grids stretch peers, keep their content at the top and use one gap', 
       </div>
     `));
     assert.deepEqual(checks(await auditUx(page)),['card-center','card-height','card-top']);
+    await page.setContent(fixture(`
+      <div style="display:grid;grid-template-columns:1fr 1fr">
+        <article class="note-card" style="padding:12px"><div>Apple</div></article>
+        <article class="note-card" style="padding:16px"><div>Banana</div></article>
+        <article class="note-card" style="min-height:120px"><div>Pear</div></article>
+      </div>
+    `));
+    assert.deepEqual(checks(await auditUx(page)),['card-height','card-insets']);
   } finally { await page.close(); }
 });
 

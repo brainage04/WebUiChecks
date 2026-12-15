@@ -217,6 +217,31 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     }
     return boxes.filter(b => b.width && b.height);
   }
+  const cardSelector = '.card,[class$="-card"],[class*="-card "],[data-ui-component="card"],[data-ui-center]';
+  const gridCards = new Set(), rowCards = new Set();
+  function cardGrid(el,style) {
+    const items = children(el).filter(item => item.matches(cardSelector) && !['absolute','fixed'].includes(getComputedStyle(item).position));
+    if (!items.length) return;
+    const {rowGap,columnGap} = style;
+    if (rowGap !== columnGap) add('card-gap',el,`Row gap ${rowGap}, column gap ${columnGap}`);
+    const cards = items.map(item => ({item,box:rect(item)})).sort((a,b) => a.box.top-b.box.top);
+    let first;
+    for (const card of cards) {
+      const {item,box} = card;
+      gridCards.add(item);
+      if (!first || box.top >= first.box.bottom) {
+        first = card;
+        continue;
+      }
+      rowCards.add(first.item);
+      rowCards.add(item);
+      if (differs(box.top,first.box.top) || differs(box.height,first.box.height)) {
+        add('card-row',item,`Top/height ${box.top}/${box.height}px vs ${first.box.top}/${first.box.height}px`);
+      }
+      const padding = getComputedStyle(item).padding;
+      if (padding !== getComputedStyle(first.item).padding) add('card-insets',item,`Padding ${padding} differs from ${label(first.item)}`);
+    }
+  }
   function frame(el,style,box) {
     const pseudo = getComputedStyle(el,'::before');
     const centered = pseudo.content !== 'none' && pseudo.position === 'absolute' && pseudo.translate === '-50% -50%' && parseFloat(pseudo.borderTopWidth);
@@ -237,19 +262,26 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
       box.bottom-Math.max(...boxes.map(b => b.bottom))-offset(box.height,'height','borderBottomWidth'),
       Math.min(...boxes.map(b => b.left))-box.left-offset(box.width,'width','borderLeftWidth'),
     ];
+    if (rowCards.has(el)) gaps[2] = Math.min(gaps[2],parseFloat(style.paddingBottom));
     if (differs(Math.max(...gaps),Math.min(...gaps))) add('visible-insets',el,`Top/right/bottom/left gaps: ${gaps.map(n => n.toFixed(2)).join('/')}px`);
   }
-  function card(el,box) {
+  function card(el,style,box) {
     const boxes = contentBoxes(el);
     if (!boxes.length) return;
-    const dx = boxes.map(b => (b.left+b.right-box.left-box.right)/2);
     const top = Math.min(...boxes.map(b => b.top)), bottom = Math.max(...boxes.map(b => b.bottom));
-    const dy = (top+bottom-box.top-box.bottom)/2;
-    if (dx.some(x => differs(x,0)) || differs(dy,0)) add('card-center',el,`Child centre offsets ${dx.join(', ')}px, group vertical offset ${dy}px`);
-    const style = getComputedStyle(el);
+    if (rowCards.has(el)) {
+      const offset = top-box.top-parseFloat(style.borderTopWidth)-parseFloat(style.paddingTop);
+      if (differs(offset,0)) add('card-top',el,`Content starts ${offset}px from the top padding`);
+      return;
+    }
+    if (el.matches('.card,.player-copy,[data-ui-center]')) {
+      const dx = boxes.map(b => (b.left+b.right-box.left-box.right)/2);
+      const dy = (top+bottom-box.top-box.bottom)/2;
+      if (dx.some(x => differs(x,0)) || differs(dy,0)) add('card-center',el,`Child centre offsets ${dx.join(', ')}px, group vertical offset ${dy}px`);
+    }
     const slack = box.height-(bottom-top)-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom)
       -parseFloat(style.borderTopWidth)-parseFloat(style.borderBottomWidth);
-    if (slack > tolerance && el.dataset.uiCenter !== 'row') add('card-height',el,`Card has ${slack}px of extra height`);
+    if (slack > tolerance) add('card-height',el,`Card has ${slack}px of extra height`);
   }
   function target(el,box) {
     const input = el.querySelector('input:is([type="checkbox"],[type="radio"])');
@@ -348,14 +380,17 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     const isComponent = el.matches(componentSelector);
     if (isComponent) component(el,style,box);
     if (isComponent || el.matches('[data-ui-insets],.card,.panel,[class$="-card"],[class*="-card "],[class$="-panel"],[class*="-panel "],[role="group"],[role="toolbar"],.button-group,.field-group')) frame(el,style,box);
-    if (el.matches('.card,.player-copy,[data-ui-center]')) card(el,box);
+    if (gridCards.has(el) || el.matches('.card,.player-copy,[data-ui-center]')) card(el,style,box);
     if (el.matches('summary,label:has(input:is([type="checkbox"],[type="radio"]))')) target(el,box);
     if (isComponent || el.hasAttribute('data-ui-spacing')) {
       axisSpacing(el,style,'padding');
       axisSpacing(el,style,'margin');
     }
     if (el.matches('[data-ui-grid]')) grid(el);
-    if (style.display === 'grid') fieldRows(el);
+    if (style.display === 'grid' || style.display === 'inline-grid') {
+      cardGrid(el,style);
+      fieldRows(el);
+    }
     if (el.matches('pre,li:has(code)') || (el.matches('a[href]') && /^https?:\/\/\S+$/i.test(el.textContent.trim()))) tokenWrap(el,style);
     if (el.matches('li') && style.display === 'list-item' && (style.listStyleType !== 'none' || getComputedStyle(el,'::before').content !== 'none')) listWrap(el,box,style);
     if (el.dataset.uiMeasure) {
