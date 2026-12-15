@@ -26,6 +26,20 @@ test('ellipsis hides the brand tail from the icon but not from the clipping audi
 const fixture = body => `<!doctype html><html lang="en"><body style="background:white;color:black">${body}</body></html>`;
 const checks = result => [...new Set(result.findings.map(f => f.check))].sort();
 
+test('bare links wrap only at URL separators, even across inline elements', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(fixture(`<style>p { width:16ch; font:16px monospace; overflow-wrap:anywhere }</style>
+      <p><a id="domain" href="/">https://plugins.jetbrains.com/plugin/16210-architectury</a></p>
+      <ul><li><a id="word" href="/">https://example.com/archi<span><br>tectury</span></a></li></ul>
+      <a id="hyphen" href="/">https://example.com/short-<br>cut</a>
+      <a id="valid" href="/">https://<br>example<br>.com/<br>short<br>-cut?<br>a=<br>b&amp;<br>c#<br>end</a>
+      <a id="label" href="https://example.com">View<br>project</a>`));
+    const {findings} = await auditUx(page);
+    assert.deepEqual(findings.filter(f => f.check === 'url-wrap').map(f => f.selector),['#domain','#word','#hyphen']);
+  } finally { await page.close(); }
+});
+
 test('commands, list markers and peer controls follow rendered rows', async () => {
   const page = await browser.newPage();
   try {
