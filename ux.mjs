@@ -182,8 +182,9 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
   function fieldRows(el) {
     let peer;
     for (const item of children(el)) {
-      const input = item.querySelector(':scope > label > :is(input[type="number"],select)') ??
-        (item.matches('label') && item.querySelector(':scope > :is(input[type="number"],select)'));
+      const input = item.querySelector(item.matches('label')
+        ? ':scope > :is(input,select)'
+        : ':scope > label > :is(input,select), :scope > fieldset > label > input');
       if (!input || !visible(input)) continue;
       const box = rect(item), top = rect(input).top;
       if (!peer || box.top >= peer.box.bottom || box.bottom <= peer.box.top) peer = {box,top};

@@ -46,9 +46,13 @@ test('commands, list markers and peer controls follow rendered rows', async () =
       <li id="marker">${broken ? '<br>' : ''}<code>index.ts</code></li>
       <li id="food">3 tsp${broken ? '<br>' : ' '}instant coffee</li>
       <li id="long">more than one line of ordinary text</li></ul>
-      <div class="fields"><label>Two lines here<input type="number"></label><label>One<input type="number" id="peer"></label></div>`));
+      <div class="fields"><label>Two lines here<input type="number"></label><label>One<input type="number" id="peer"></label></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr">
+        <div><fieldset style="margin:0;padding:0;border:0"><label><input type="radio">First</label></fieldset></div>
+        <div style="padding-top:${broken ? 24 : 0}px"><label><input type="checkbox" id="toggle">Second</label></div>
+      </div>`));
       const {findings} = await auditUx(page);
-      for (const [check,id] of [['code-wrap','flags'],['code-wrap','path'],['code-wrap','file'],['list-wrap','marker'],['list-wrap','food'],['list-wrap','long'],['field-row','peer']]) {
+      for (const [check,id] of [['code-wrap','flags'],['code-wrap','path'],['code-wrap','file'],['list-wrap','marker'],['list-wrap','food'],['list-wrap','long'],['field-row','peer'],['field-row','toggle']]) {
         assert.equal(findings.some(f => f.check === check && f.selector === `#${id}`),broken,JSON.stringify({check,id,findings}));
       }
     }
