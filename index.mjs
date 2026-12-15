@@ -1,4 +1,5 @@
 import {test, expect} from '@playwright/test';
+import {isDeepStrictEqual} from 'node:util';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {defaults, inspectPage, startObservation} from './audit.mjs';
@@ -10,6 +11,19 @@ export {auditPointer} from './ux.mjs';
 export {network3G, sessionWindowShift} from './load.mjs';
 export {keyboardDefaults} from './keyboard.mjs';
 export {findSettingsControls,expectNoSettingsControls} from './settings-placement.mjs';
+
+export function pairSheet(candidates) {
+  const pairs = candidates.filter(({before,after}) => {
+    for (const side of [before,after]) {
+      if (!(side.pixels instanceof Uint8Array) || !side.pixels.length || !side.measurements) {
+        throw new Error('Each side needs decoded pixels and measurements');
+      }
+    }
+    return !isDeepStrictEqual(before.measurements,after.measurements) || !isDeepStrictEqual(before.pixels,after.pixels);
+  });
+  if (!pairs.length) throw new Error('No changed pairs for this sheet');
+  return {pairs,dropped:candidates.length-pairs.length};
+}
 
 export const defaultMatrix = Object.freeze([
   {width:1280,height:900,zoom:1,deviceScaleFactor:1},

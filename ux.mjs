@@ -235,26 +235,25 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
     return boxes.filter(b => b.width && b.height);
   }
   const cardSelector = '.card,[class$="-card"],[class*="-card "],[data-ui-component="card"],[data-ui-center]';
-  const gridCards = new Set(), rowCards = new Set();
+  const gridCards = new Set(), peers = new Set();
   function cardGrid(el,style) {
     const items = children(el).filter(item => item.matches(cardSelector) && !['absolute','fixed'].includes(getComputedStyle(item).position));
     if (!items.length) return;
     const {rowGap,columnGap} = style;
     if (rowGap !== columnGap) add('card-gap',el,`Row gap ${rowGap}, column gap ${columnGap}`);
     const cards = items.map(item => ({item,box:rect(item)})).sort((a,b) => a.box.top-b.box.top);
+    const tallest = Math.max(...cards.map(card => card.box.height));
     let first;
     for (const card of cards) {
       const {item,box} = card;
       gridCards.add(item);
+      if (cards.length > 1) peers.add(item);
+      if (differs(box.height,tallest)) add('card-height',item,`Height ${box.height}px vs tallest card ${tallest}px`);
       if (!first || box.top >= first.box.bottom) {
         first = card;
         continue;
       }
-      rowCards.add(first.item);
-      rowCards.add(item);
-      if (differs(box.top,first.box.top) || differs(box.height,first.box.height)) {
-        add('card-row',item,`Top/height ${box.top}/${box.height}px vs ${first.box.top}/${first.box.height}px`);
-      }
+      if (differs(box.top,first.box.top)) add('card-row',item,`Top ${box.top}px vs ${first.box.top}px`);
       const padding = getComputedStyle(item).padding;
       if (padding !== getComputedStyle(first.item).padding) add('card-insets',item,`Padding ${padding} differs from ${label(first.item)}`);
     }
@@ -279,14 +278,14 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
       box.bottom-Math.max(...boxes.map(b => b.bottom))-offset(box.height,'height','borderBottomWidth'),
       Math.min(...boxes.map(b => b.left))-box.left-offset(box.width,'width','borderLeftWidth'),
     ];
-    if (rowCards.has(el)) gaps[2] = Math.min(gaps[2],parseFloat(style.paddingBottom));
+    if (peers.has(el)) gaps[2] = Math.min(gaps[2],parseFloat(style.paddingBottom));
     if (differs(Math.max(...gaps),Math.min(...gaps))) add('visible-insets',el,`Top/right/bottom/left gaps: ${gaps.map(n => n.toFixed(2)).join('/')}px`);
   }
   function card(el,style,box) {
     const boxes = contentBoxes(el);
     if (!boxes.length) return;
     const top = Math.min(...boxes.map(b => b.top)), bottom = Math.max(...boxes.map(b => b.bottom));
-    if (rowCards.has(el)) {
+    if (peers.has(el)) {
       const offset = top-box.top-parseFloat(style.borderTopWidth)-parseFloat(style.paddingTop);
       if (differs(offset,0)) add('card-top',el,`Content starts ${offset}px from the top padding`);
       return;
@@ -388,6 +387,27 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
       if (ratios.some(value => !Number.isFinite(value) || value <= 0)) throw new Error(`Invalid width ratio on ${label(el)}`);
       if (columns > 1 && (columns !== ratios.length || rows.some(line => line.length === columns && line.some((box,i) => differs(box.width,line[0].width*ratios[i]/ratios[0]))))) add('ratio',el,`Expected ${el.dataset.uiGrid}, measured ${rows[0].map(box => box.width).join(':')}`);
     }
+  }
+  function siteTitle(container,selector) {
+    const title = container.querySelector(selector);
+    if (title && visible(title)) {
+      const nodes = document.createTreeWalker(title,NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      while (nodes.nextNode()) {
+        const node = nodes.currentNode;
+        if (!node.data.trim() || !visible(node.parentElement) || !rgba(getComputedStyle(node.parentElement).color)[3]) continue;
+        range.selectNodeContents(node);
+        const box = range.getBoundingClientRect();
+        if (box.width && box.height) return;
+      }
+    }
+    add('site-title',title ?? container,'Site title is missing or invisible');
+  }
+  for (const header of document.querySelectorAll('header.site-header:not([data-ui-check-ignore])')) {
+    if (!header.hasAttribute('data-site-header') || header.matches('.is-collapsed,[data-has-brand]')) {
+      siteTitle(header,'.site-brand,.brand');
+    }
+    for (const drawer of header.querySelectorAll('dialog.site-drawer[open]')) siteTitle(drawer,'.drawer-title');
   }
   if (!document.documentElement.lang.trim()) add('language',document.documentElement,'Missing page language');
   for (const el of document.body.querySelectorAll('*')) {
