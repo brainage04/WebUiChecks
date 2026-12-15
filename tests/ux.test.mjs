@@ -34,7 +34,9 @@ test('bare links wrap only at URL separators, even across inline elements', asyn
       <ul><li><a id="word" href="/">https://example.com/archi<span><br>tectury</span></a></li></ul>
       <a id="hyphen" href="/">https://example.com/short-<br>cut</a>
       <a id="valid" href="/">https://<br>example<br>.com/<br>short<br>-cut?<br>a=<br>b&amp;<br>c#<br>end</a>
-      <a id="label" href="https://example.com">View<br>project</a>`));
+      <a id="label" href="https://example.com">View<br>project</a>
+      <p id="hash" style="overflow-wrap:break-word"><a href="/">https://<wbr>example<wbr>.com/<wbr>0123456789abcdef0123456789abcdef01234567</a></p>`));
+    assert.ok(await page.locator('#hash').evaluate(p => p.scrollWidth <= p.clientWidth));
     const {findings} = await auditUx(page);
     assert.deepEqual(findings.filter(f => f.check === 'url-wrap').map(f => f.selector),['#domain','#word','#hyphen']);
   } finally { await page.close(); }

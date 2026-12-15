@@ -112,13 +112,19 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
   function tokenWrap(el,style) {
     const url = el.matches('a');
     const command = el.matches('pre');
-    const width = el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+    let container = el;
+    while (url && (style.display === 'inline' || style.display === 'contents')) {
+      container = container.parentElement;
+      style = getComputedStyle(container);
+    }
+    const width = container.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
     const walker = document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
     const range = document.createRange();
     let token = '', previous, split, length = 0;
     function finish() {
-      if (split && (split.illegal || (command && length <= width+tolerance))) {
-        if (url) add('url-wrap',el,`"${token}" wraps at ${split.index}`);
+      const fits = length <= width+tolerance;
+      if (split && (url ? fits : split.illegal || (command && fits))) {
+        if (url) add('url-wrap',el,`"${el.textContent}" breaks inside "${token}" at ${split.index}`);
         else add('code-wrap',el,`"${token}" wraps at ${split.index} (${length}px in ${width}px)`);
       }
       token = '';
@@ -141,8 +147,9 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
         range.setEnd(node,i+1);
         const current = range.getBoundingClientRect();
         if (!current.width) continue;
+        if (url && (/[/?&#=]$/.test(token) || /[.-]/.test(char))) finish();
         if (previous && current.top >= previous.bottom) {
-          const illegal = url ? !/[/?&#=]$/.test(token) && !/[.-]/.test(char) : !token.endsWith('/') && !/\p{Lu}/u.test(char);
+          const illegal = !token.endsWith('/') && !/\p{Lu}/u.test(char);
           if (!split || illegal) split = {index:token.length,illegal};
         }
         length += current.width;
