@@ -50,6 +50,22 @@ test('UX checks distinguish broken and corrected rendered layouts', async () => 
   } finally { await page.close(); }
 });
 
+test('panels distinguish unequal axes from equal spacing and automatic centring', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(fixture(`
+      <article id="uneven" style="margin:12px 16px;padding:8px 12px">First</article>
+      <section id="even" data-ui-component="panel" style="margin:16px;padding:12px">Second</section>
+      <div id="centred" data-ui-component="wrapper" style="width:50%;margin:16px auto">Third</div>
+    `));
+    const result = await auditUx(page);
+    assert.deepEqual(result.findings.filter(f => f.check === 'axis-spacing').map(f => [f.selector,f.message]),[
+      ['#uneven','Padding: 12px horizontal, 8px vertical'],
+      ['#uneven','Margin: 16px horizontal, 12px vertical'],
+    ]);
+  } finally { await page.close(); }
+});
+
 test('language, names, contrast, motion and copy use visible content', async () => {
   const page = await browser.newPage({reducedMotion:'reduce'});
   try {
