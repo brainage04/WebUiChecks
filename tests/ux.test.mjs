@@ -126,6 +126,51 @@ test('a tight card still exposes a stretched row and case boundaries may fall at
   } finally { await page.close(); }
 });
 
+test('case segments stay intact after a break opportunity', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const bad of [true,false]) {
+      await page.setContent(fixture(`<h1 style="font:16px monospace;width:${bad ? 8 : 13}ch;overflow-wrap:anywhere">Conversation<wbr>Exporter</h1>`));
+      assert.deepEqual(checks(await auditUx(page)),bad ? ['mid-word'] : []);
+    }
+  } finally { await page.close(); }
+});
+
+test('centred short cards fit their content and legend titles sit on the frame', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const bad of [true,false]) {
+      await page.setContent(fixture(`
+        <div style="display:grid;grid-template-columns:1fr 1fr;align-items:${bad ? 'stretch' : 'start'}">
+          <div class="card" style="display:grid;place-content:center"><button>Play</button></div>
+          <div style="height:180px">Art</div>
+        </div>
+        <div data-ui-center style="font:16px/18px monospace;width:10ch">0123456789 123</div>
+        <fieldset style="padding:12px;border:1px solid"><legend>Options</legend><div>Details</div></fieldset>
+      `));
+      const result = await auditUx(page);
+      assert.deepEqual(checks(result),bad ? ['card-height'] : [],JSON.stringify(result.findings));
+    }
+  } finally { await page.close(); }
+});
+
+test('disclosure marker and focus frame align independently of summary padding', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const bad of [true,false]) {
+      await page.setContent(fixture(`
+        <style>
+          summary {position:relative;display:flex;align-items:center;height:44px}
+          summary:focus::after {content:"";position:absolute;inset:0;top:${bad ? 8 : 0}px;outline:2px solid}
+        </style>
+        <pre>Command</pre><details><summary><svg aria-hidden="true" width="12" height="12" style="margin-left:${bad ? 6 : 0}px"><path d="M0 0L12 6L0 12Z"/></svg>Install</summary></details>
+      `));
+      await page.locator('summary').focus();
+      assert.deepEqual(checks(await auditUx(page)),bad ? ['control-edge','focus-center'] : []);
+    }
+  } finally { await page.close(); }
+});
+
 test('language, names, contrast, motion and copy use visible content', async () => {
   const page = await browser.newPage({reducedMotion:'reduce'});
   try {
