@@ -208,6 +208,25 @@ test('site titles must be visible, including in an open drawer', async () => {
   } finally { await page.close(); }
 });
 
+test('navbar links each contribute one vertical clearance to the horizontal gap', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const [top,bottom,gap,expected] of [
+      [19,19,38,[]],
+      [28,28,28,['navbar-gap']],
+      [19,16,38,['navbar-gap']],
+    ]) {
+      await page.setContent(fixture(`
+        <header class="site-header" data-site-header style="border-bottom:2px solid">
+          <nav class="nav-links" style="display:flex;gap:${gap}px;padding-block:${top}px ${bottom}px">
+            <a href="/">Home</a><a hidden href="/more">More</a><a href="/games">Games</a>
+          </nav>
+        </header>`));
+      assert.deepEqual(checks(await auditUx(page)),expected);
+    }
+  } finally { await page.close(); }
+});
+
 test('grid height follows the tallest card across rows and single-column layouts', async () => {
   const page = await browser.newPage();
   try {
