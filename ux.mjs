@@ -85,6 +85,15 @@ function inspectUx({touch,tolerance,componentSelector,reference,hiddenSize}) {
       if (reduced && (layout.test(property) || motion.test(property))) add('reduced-motion',el,`${property} still transitions with reduced motion`);
     }
   }
+  function axisSpacing(el,style,property) {
+    const left = style[`${property}Left`], top = style[`${property}Top`];
+    if (left === top || left !== style[`${property}Right`] || top !== style[`${property}Bottom`]) return;
+    if (property === 'margin' && ['left','top','right','bottom'].some(side => el.computedStyleMap().get(`margin-${side}`).toString() === 'auto')) return;
+    if (differs(parseFloat(left),parseFloat(top))) {
+      const name = property === 'padding' ? 'Padding' : 'Margin';
+      add('axis-spacing',el,`${name}: ${left} horizontal, ${top} vertical`);
+    }
+  }
   function component(el,style,box) {
     const role = el.dataset.uiComponent || `${el.localName}.${el.className}`;
     const values = {fontSize:style.fontSize,padding:style.padding,radius:style.borderRadius};
@@ -146,7 +155,12 @@ function inspectUx({touch,tolerance,componentSelector,reference,hiddenSize}) {
     if (!visible(el)) continue;
     const style = getComputedStyle(el), box = rect(el);
     if (el.matches('[role="menu"],[role="tooltip"],[role="listbox"]:not(select),:popover-open') && (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight)) add('popup',el,`Popup bounds ${box.left},${box.top} to ${box.right},${box.bottom} exceed ${innerWidth}x${innerHeight}`);
-    if (el.matches(componentSelector)) component(el,style,box);
+    const isComponent = el.matches(componentSelector);
+    if (isComponent) component(el,style,box);
+    if (isComponent || el.hasAttribute('data-ui-spacing')) {
+      axisSpacing(el,style,'padding');
+      axisSpacing(el,style,'margin');
+    }
     if (el.matches('[data-ui-grid]')) grid(el);
     if (el.dataset.uiMeasure) {
       const key = el.dataset.uiMeasure;
