@@ -1,9 +1,10 @@
 import {defaults} from './audit.mjs';
 
-export async function auditUx(page, {touch = false, tolerance = defaults.tolerance, componentSelector = defaults.componentSelector, uxTargetMinimum = defaults.uxTargetMinimum, reference} = {}) {
+export async function auditUx(page, {touch = false, tolerance = defaults.tolerance, componentSelector = defaults.componentSelector, uxTargetMinimum = defaults.uxTargetMinimum, pairGapSpaces = defaults.pairGapSpaces, reference} = {}) {
   if (!Number.isFinite(uxTargetMinimum) || uxTargetMinimum < 0) throw new Error('uxTargetMinimum must be a nonnegative finite number');
   if (!Number.isFinite(tolerance) || tolerance < 0) throw new Error('tolerance must be a nonnegative finite number');
-  const result = await page.evaluate(inspectUx, {touch,tolerance,componentSelector,reference,minimumTarget:uxTargetMinimum,hiddenSize:defaults.visuallyHiddenSize});
+  if (!Number.isFinite(pairGapSpaces) || pairGapSpaces < 0) throw new Error('pairGapSpaces must be a nonnegative finite number');
+  const result = await page.evaluate(inspectUx, {touch,tolerance,componentSelector,reference,minimumTarget:uxTargetMinimum,pairGapSpaces,hiddenSize:defaults.visuallyHiddenSize});
   const unnamed = await page.getByRole('img',{name:'',exact:true}).evaluateAll(images => images
     .filter(image => !image.closest('[data-ui-check-ignore]'))
     .map(image => image.id ? `#${image.id}` : image.localName));
@@ -11,7 +12,7 @@ export async function auditUx(page, {touch = false, tolerance = defaults.toleran
   return result;
 }
 
-function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hiddenSize}) {
+function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pairGapSpaces,hiddenSize}) {
   const findings = [], excluded = [], roles = new Map(), categories = new Map(), legends = new Map(), geometry = new Map();
   const label = el => el.id ? `#${CSS.escape(el.id)}` : el.localName + [...el.classList].map(name => `.${CSS.escape(name)}`).join('');
   const add = (check,el,message) => findings.push({check,selector:label(el),message});
@@ -20,6 +21,33 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
   const differs = (a,b) => Math.abs(a-b) > tolerance;
   const children = el => [...el.children].filter(visible);
   const text = el => el.innerText.trim().replace(/\s+/g,' ');
+  const textBox = (node,edge) => {
+    const range = document.createRange();
+    range.setStart(node,node.data.length-node.data.trimStart().length);
+    range.setEnd(node,node.data.trimEnd().length);
+    const fragments = [...range.getClientRects()], edgeBox = fragments.at(edge), clip = rect(node.parentElement);
+    if (!edgeBox) return;
+    const line = fragments.filter(box => box.top < edgeBox.bottom && edgeBox.top < box.bottom);
+    return {
+      left:Math.max(Math.min(...line.map(box => box.left)),clip.left),
+      right:Math.min(Math.max(...line.map(box => box.right)),clip.right),
+      top:edgeBox.top,bottom:edgeBox.bottom,
+    };
+  };
+  const pair = el => {
+    const value = el.lastElementChild, nodes = [];
+    const walker = document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) if (walker.currentNode.data.trim() && visible(walker.currentNode.parentElement)) nodes.push(walker.currentNode);
+    const name = nodes.filter(node => !value?.contains(node)).at(-1), first = nodes.find(node => value?.contains(node));
+    if (!name || !first) return add('pair-gap',el,'Pair needs label text followed by a value element');
+    const a = textBox(name,-1), b = textBox(first,0);
+    if (!a || !b || a.bottom <= b.top || b.bottom <= a.top) return;
+    const css = getComputedStyle(name.parentElement), context = document.createElement('canvas').getContext('2d');
+    context.font = `${css.fontStyle} ${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
+    const space = context.measureText(' ').width+(parseFloat(css.letterSpacing) || 0)+(parseFloat(css.wordSpacing) || 0);
+    const gap = Math.max(b.left-a.right,a.left-b.right);
+    if (gap+tolerance < space*pairGapSpaces) add('pair-gap',el,`Label and value are ${gap}px apart, below ${pairGapSpaces} word spaces of ${space}px`);
+  };
   const previousValue = (group,key) => reference && Object.hasOwn(reference[group],key) ? reference[group][key] : undefined;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const maxDurationMs = 300, msPerSecond = 1000;
@@ -468,6 +496,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,hi
       if (!box.width || !box.height) add('vanished',el,`Measured ${box.width}x${box.height}px`);
     }
     if (el.matches('[role="toolbar"],[role="tablist"],[data-ui-row]')) row(el);
+    if (el.matches('[data-ui-pair]')) pair(el);
     if (el.matches('[data-ui-column]')) {
       const boxes = children(el).map(rect);
       for (const b of boxes.slice(1)) if (differs(b.left,boxes[0].left) || differs(b.right,boxes[0].right)) add('edges',el,`Edge offsets ${b.left-boxes[0].left}px and ${b.right-boxes[0].right}px`);

@@ -40,6 +40,7 @@ Run the same command in CI after starting the test server. Preserve `test-result
 | Alignment and wasted width | Table columns share rendered alignment edges and normalized CSS alignment. Numeric columns align right unless `data-ui-align` declares an alternative. Logical columns respect spans. List items share edges. Excessive unused column width and table inset fail | `maximumColumnWaste`, `minimumWasteWidth`, `tableInset` |
 | Spacing | Like component groups share padding, title offsets and title-to-content gaps. Icons have space from adjacent labels, including wrapped icons and labels | `componentSelector`, `minimumIconGap` |
 | Component layout | With `ux: true`, the kit compares padding and margins across axes on components and elements marked `data-ui-spacing`. It skips automatic margins and one-sided spacing. | `componentSelector`, `tolerance` |
+| Label and value | With `ux: true`, a label and value on one line of a `data-ui-pair` element are at least three of the label's word spaces apart. A value that wraps below its label passes. | `pairGapSpaces` |
 | Touch size | With `ux: true`, the control or an associated label must measure at least 44 CSS pixels on both axes. This check applies even when no other target is nearby. | `uxTargetMinimum` |
 | Text | Horizontal overflow, clipped vertical content, multiline buttons and single-word final lines fail | `tolerance` |
 | Touch targets | In touch geometries, controls smaller than `touchTargetMinimum` CSS pixels (WCAG 2.2 criterion 2.5.8, 24) fail when another target lies within a 24 px circle around them. Inline links inside text are exempt | `touchTargetMinimum` |
@@ -111,6 +112,8 @@ Custom scenarios must use real page controls. `setup: async (page, route) => { .
 Mark repeated components with `data-ui-component="card"`. The same name establishes the spacing group. `errorSelector` must include the app's errors when it does not use alert/invalid semantics or `.error`. A newly visible error or changed error text is checked. A distant error is accepted when fully visible, as required by the proximity-or-viewport contract. Numeric columns default to right alignment, including their headers. A cell's `data-ui-align` declares an intentional column alignment. Wasted-width and orphan-word rules are heuristics. Configure thresholds to the app's design contract rather than silently accepting findings.
 
 Set `ux: true` to compare shared roles against the first route at each viewport. Put an example of each shared role on that route. Give each element you want to track across widths a unique `data-ui-measure` name. The kit compares that page with the page one CSS pixel wider. A navigation starts a new comparison.
+
+Mark a line that shows a name and a value as two columns with `data-ui-pair`. Its last child element is the value and the text before that is the label. Leave a sentence such as "Posted: 3 December" unmarked, because one space is right there.
 
 Use `data-ui-row` for controls that share a height and gap, `data-ui-column` for items that share edges and `data-ui-grid="2:1"` for a grid whose first column should be twice as wide as its second. Leave the grid value empty to check wrapping alone.
 

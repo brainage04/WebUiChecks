@@ -4,6 +4,8 @@ export const defaults = Object.freeze({
   // WCAG 2.2 success criterion 2.5.8 Target Size (Minimum), level AA.
   touchTargetMinimum: 24,
   uxTargetMinimum: 44,
+  // Thomas's starting value for the gap between a label and its value, in word spaces.
+  pairGapSpaces: 3,
   // Visually hidden text (the .sr-only pattern) is one pixel square and clipped on purpose.
   visuallyHiddenSize: 1,
   errorSelector: '[role="alert"],[aria-live="assertive"],[aria-invalid="true"],.error,[data-ui-error]',

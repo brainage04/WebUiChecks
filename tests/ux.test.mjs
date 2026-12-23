@@ -426,6 +426,27 @@ test('select labels, content, feedback and table details respect their declared 
   } finally { await page.close(); }
 });
 
+test('a marked label and value sit at least three word spaces apart', async () => {
+  const page = await browser.newPage();
+  const pairFindings = async (body, options) => {
+    await page.setContent(fixture(`<div style="font:16px monospace">${body}</div>`));
+    return (await auditUx(page,options)).findings.filter(f => f.check === 'pair-gap').map(f => f.selector);
+  };
+  try {
+    assert.deepEqual(await pairFindings('<p id="phrase" data-ui-pair>Water Creatures: <b>0</b></p>'),['#phrase']);
+    assert.deepEqual(await pairFindings('<p>Water Creatures: <b>0</b></p>'),[]);
+    for (const dir of ['ltr','rtl']) for (const gap of [6,40]) {
+      const row = `<div id="row" dir="${dir}" data-ui-pair style="display:flex;gap:${gap}px"><span>Animals: </span><span>70</span></div>`;
+      assert.deepEqual(await pairFindings(row),gap === 6 ? ['#row'] : [],JSON.stringify({dir,gap}));
+      assert.deepEqual(await pairFindings(row,{pairGapSpaces:0}),[]);
+    }
+    assert.deepEqual(await pairFindings('<div data-ui-pair style="display:flex;justify-content:space-between;width:200px"><span>Animals</span><span>70</span></div>'),[]);
+    assert.deepEqual(await pairFindings('<div data-ui-pair><div>Animals</div><div>70</div></div>'),[]);
+    assert.deepEqual(await pairFindings('<div data-ui-pair style="display:flex;gap:32px;width:160px"><span style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Underground water creatures</span><span>70</span></div>'),[]);
+    assert.deepEqual(await pairFindings('<p id="lone" data-ui-pair>Animals</p>'),['#lone']);
+  } finally { await page.close(); }
+});
+
 test('short final rows and inline children do not imply uneven spacing', async () => {
   const page = await browser.newPage();
   try {
