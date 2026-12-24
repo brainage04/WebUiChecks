@@ -208,6 +208,13 @@ test('pressing links that open tabs does not stall the next control',async () =>
   assert.ok(performance.now()-started < 8*perLinkMs,`${Math.round(performance.now()-started)}ms for 8 links`);
 });
 
+test('a movement is allowed only for the controls that name it',async () => {
+  const button = id => `<button id="${id}" style="width:80px;height:44px;padding:0;border:0" onclick="rows.style.height='60px'">${id}</button>`;
+  pages.set('/rows',wrap(`${button('adds')} ${button('other')}<div id="rows" style="height:20px"></div><p id="below">Below</p>`));
+  const shifted = (await findings('/rows',640,undefined,[{controls:'#adds',changes:['#rows','#below']}])).filter(finding => finding.check === 'shift');
+  assert.deepEqual(shifted.map(finding => `${finding.interactionSelector} ${finding.selector}`).sort(),['#other #below','#other #rows']);
+});
+
 test('a finding quotes its element and a shift gives both sizes', async () => {
   const orphan = (await findings('/orphan')).find(finding => finding.check === 'text');
   assert.equal(orphan.text,'Three short words that then end alone.');
