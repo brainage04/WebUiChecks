@@ -139,7 +139,7 @@ An element subtree with `data-ui-check-ignore` is excluded. Use this only for a 
 
 ## Timeouts and reports
 
-Generated tests start with at least 30 seconds. After discovery, the timeout adds 1 second of overhead plus all configured observation waits per control, up to 10 minutes. Set `timeoutMs` for an explicit app budget. Automatic actions have a 5-second Playwright timeout. The named policy lives in `index.mjs`.
+Generated tests start with at least 60 seconds, which covers a cold browser start on a CI runner. After discovery, the timeout adds 4 seconds of overhead, the page's own load time with its `setup`, and all configured observation waits per control, up to 10 minutes. Set `timeoutMs` for an explicit app budget. Automatic actions have a 5-second Playwright timeout. The named policy lives in `index.mjs`.
 
 Each generated test writes `result.json` even when an action, context setup or screenshot fails. Action failures retain partial findings. Screenshot failures have a separate `screenshotError` field. A successful capture writes `page.png`. Browser cleanup covers context and setup failures.
 

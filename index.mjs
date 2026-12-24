@@ -39,7 +39,7 @@ export const defaultMatrix = Object.freeze([
 const controlSelector = 'button,input:not([type="hidden"]),select,textarea,a[href],summary,[role="button"],[contenteditable="true"]';
 const observations = new WeakMap();
 const activeMarker = 'data-ui-check-active';
-export const timeoutPolicy = Object.freeze({baseMs:30_000, actionMs:5_000, perControlOverheadMs:4_000, maximumMs:600_000, loadMs:180_000, keyboardMs:180_000, screenshotMs:30_000});
+export const timeoutPolicy = Object.freeze({baseMs:60_000, actionMs:5_000, perControlOverheadMs:4_000, maximumMs:600_000, loadMs:180_000, keyboardMs:180_000, screenshotMs:30_000});
 
 export async function auditRoute(page, config) {
   const result = {findings:[],resets:[],excluded:[],controls:0};
@@ -72,16 +72,19 @@ async function showAll(page) {
 }
 
 // Colours and positions halfway through a transition belong to neither state.
-async function settle(page) {
-  await page.evaluate(async () => {
+async function settle(page, {skip = false} = {}) {
+  await page.evaluate(async skip => {
     // What just scrolled into view starts its animation within two frames.
     // A page behind another tab gets no frames.
     const longestFrameMs = 100;
     for (let frame = 0; frame < 2; frame++) await new Promise(resolve => { requestAnimationFrame(resolve); setTimeout(resolve,longestFrameMs); });
     await Promise.all(document.getAnimations()
       .filter(animation => animation.playState === 'running' && animation.timeline === document.timeline && Number.isFinite(animation.effect.getComputedTiming().endTime))
-      .map(animation => animation.finished.catch(() => undefined)));
-  });
+      .map(animation => {
+        if (skip) animation.finish();
+        return animation.finished.catch(() => undefined);
+      }));
+  },skip);
 }
 
 function insideFrame(request) {
@@ -126,7 +129,9 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
     const {width,roles,categories,legends} = await auditUx(page,options);
     shared = {width,roles,categories,legends,geometry:{}};
   }
+  const loadStart = Date.now();
   await load();
+  const loadMs = Date.now()-loadStart;
   await showAll(page);
   const source = page.url();
   for (const plan of interactions ?? []) {
@@ -202,7 +207,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
     } else plans.push(plan);
   }
   result.controls = plans.length;
-  await onDiscovered?.(plans.length);
+  await onDiscovered?.(plans.length,loadMs);
   for (const plan of plans) {
     const locator = plan.selector ? page.locator(plan.selector) : page.locator(plan.path);
     const selector = `[${activeMarker}]`;
@@ -211,7 +216,8 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
       if (await locator.count() !== 1) throw new Error(`Interaction must match exactly one control: ${plan.selector ?? plan.index}`);
       if (await locator.getAttribute('type') === 'file' && !plan.value) throw new Error('File input requires an explicit interaction with a fixture path');
       await locator.scrollIntoViewIfNeeded();
-      await settle(page);
+      // The first inspection watched the page arrive, so later loads go straight to its end.
+      await settle(page,{skip:true});
       await locator.evaluate((element,attribute) => element.setAttribute(attribute,''),activeMarker);
       await page.evaluate(startObservation,{selector,options,expectedChanges:[...overrides.expectedChanges ?? [],...plan.expectedChanges ?? []],reportBinding:'__webUiCheckReport'});
     };
@@ -321,7 +327,7 @@ export function defineUiChecks(config) {
     for (const route of config.routes) test(`ui ${route} ${width}x${height} zoom=${zoom} scale=${deviceScaleFactor}${touch ? ' touch' : ''}`, async ({playwright},testInfo) => {
       await runGenerated({playwright,testInfo,config,geometry,route,timeoutMs:timeoutPolicy.baseMs,run:page => auditRoute(page,{
         ...config,route,interactions:config.interactions?.[route],touch,
-        onDiscovered: count => testInfo.setTimeout(config.timeoutMs ?? Math.min(timeoutPolicy.maximumMs,Math.max(testInfo.timeout,timeoutPolicy.baseMs + count * (timeoutPolicy.perControlOverheadMs + (config.repetitions ?? defaults.repetitions) * (config.observationMs ?? defaults.observationMs))))),
+        onDiscovered: (count,loadMs) => testInfo.setTimeout(config.timeoutMs ?? Math.min(timeoutPolicy.maximumMs,Math.max(testInfo.timeout,timeoutPolicy.baseMs + count * (timeoutPolicy.perControlOverheadMs + loadMs + (config.repetitions ?? defaults.repetitions) * (config.observationMs ?? defaults.observationMs))))),
       })});
     });
   }
