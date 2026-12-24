@@ -151,7 +151,7 @@ test('white text on a white page still fails beside a picture',async () => {
   assert.ok((await findings('/pale')).some(finding => finding.check === 'contrast'));
 });
 test('a message that changes by itself is not blamed on a control',async () => {
-  pages.set('/message',wrap('<button style="width:80px;height:44px;padding:0;border:0">Go</button><p id="note">Loading</p><script>setInterval(()=>note.hidden=!note.hidden,40)</script>'));
+  pages.set('/message',wrap(`<button style="width:80px;height:44px;padding:0;border:0">Go</button><p id="note">Loading</p><script>setInterval(()=>note.style.paddingBottom=note.style.paddingBottom?'':'20px',40)</script>`));
   assert.ok((await findings('/message')).some(finding => finding.check === 'shift' && finding.selector === '#note'));
   assert.deepEqual(await findings('/message',640,undefined,['#note']),[]);
 });
