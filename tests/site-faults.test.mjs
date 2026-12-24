@@ -7,7 +7,7 @@ import {auditRoute} from '../index.mjs';
 const phoneWidth = 320;
 const wrap = (body,style = '') => `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Page</title><style>*{box-sizing:border-box}body{margin:8px;font:16px/1.5 monospace;color:#111;background:#fff}p,h1,h2,h3{margin:0}${style}</style><body>${body}`;
 const card = '.cards{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}.card{padding:16px;border:1px solid #777}';
-const cards = short => `<div class="cards"><div class="card" id="tall" style="height:120px">Allowed</div><div class="card" id="short" style="height:${short}px">Not allowed</div></div>`;
+const cards = short => `<div class="cards"><div class="card" id="tall" style="height:120px"><p>Allowed</p></div><div class="card" id="short" style="height:${short}px"><p>Not allowed</p></div></div>`;
 const reveal = '<script>const seen=new IntersectionObserver(entries=>entries.forEach(entry=>entry.isIntersecting&&entry.target.classList.add("in")),{threshold:.2});document.querySelectorAll(".card").forEach(item=>seen.observe(item))</script>';
 const fades = '.card{opacity:0;translate:0 20px;transition:opacity 200ms ease-out,translate 200ms ease-out}.card.in{opacity:1;translate:0 0}';
 const hiddenText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
@@ -16,7 +16,7 @@ const centred = padding => `<div style="display:grid;gap:16px">${['One','Two'].m
 const faults = {
   'cards that fade in further down are measured': {
     check:'card-height',selector:'#short',
-    bad:wrap(`<div style="height:2000px"></div>${cards(90)}${reveal}`,card+fades),good:wrap(`<div style="height:2000px"></div>${cards(120)}${reveal}`,card+fades),
+    bad:wrap(`<p style="margin-bottom:2000px">Above</p>${cards(90)}${reveal}`,card+fades),good:wrap(`<p style="margin-bottom:2000px">Above</p>${cards(120)}${reveal}`,card+fades),
   },
   'an empty line that keeps its height': {
     check:'blank-space',selector:'#file',
@@ -34,9 +34,9 @@ const faults = {
 };
 const clean = {
   'a hidden select label and a hidden table head are not read as visible text': wrap(`<h2>Rates <span style="display:inline-block;width:56px;overflow:hidden"><label for="money" style="${hiddenText}">Currency of every price</label><select id="money" style="width:56px"><option>AU</select></span></h2><div><table style="display:block;width:200px"><thead style="${hiddenText};display:block"><tr style="display:block"><th style="text-align:left">A long column heading that is only read aloud</table></div>`),
-  'a select is as wide as its spaced text': wrap('<label>Rate</label><br><select aria-label="Rate" style="appearance:none;border:0;padding:0;width:75px;letter-spacing:-2px;font:20px monospace"><option>AUD 12.00</select>'),
+  'a select is as wide as its spaced text': wrap('<label>Rate</label><br><select aria-label="Rate" style="appearance:none;border:0;padding:0;width:92px;letter-spacing:-2px;font:20px monospace"><option>AUD 12.00</select>'),
   'two last words that cannot share a line': wrap('<h1 style="font-size:40px">Terminal style websites</h1>'),
-  'a sticky header stays put while the page scrolls smoothly to a control': wrap('<header style="position:sticky;top:0;height:40px;background:#eee">Site</header><div style="height:3000px"></div><button id="end" style="width:80px;height:44px">End</button>','html{scroll-behavior:smooth}'),
+  'a sticky header stays put while the page scrolls smoothly to a control': wrap('<header style="position:sticky;top:0;height:40px;background:#eee">Site</header><p style="margin-bottom:3000px">Above</p><a id="end" href="/orphan" target="_blank" style="display:inline-block;width:80px;height:44px">End</a>','html{scroll-behavior:smooth}'),
 };
 
 let server,browser,baseURL;
@@ -54,8 +54,9 @@ before(async () => {
 after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
 
 async function findings(route,width = 640) {
-  const context = await browser.newContext({viewport:{width,height:600}});
-  try { return (await auditRoute(await context.newPage(),{baseURL,route,ux:true,observationMs:100,repetitions:1})).findings; }
+  const touch = width === phoneWidth;
+  const context = await browser.newContext({viewport:{width,height:600},isMobile:touch,hasTouch:touch});
+  try { return (await auditRoute(await context.newPage(),{baseURL,route,touch,ux:true,observationMs:100,repetitions:1})).findings; }
   finally { await context.close(); }
 }
 

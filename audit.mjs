@@ -163,7 +163,7 @@ export function inspectPage(options) {
           for (let index = 0; index < columnSpan; index++) slots.add(column + index);
           occupied[rowIndex + offset] = slots;
         }
-        if (columnSpan === 1 && visible(cell) && !ignored(cell) && cell.textContent.trim()) {
+        if (columnSpan === 1 && visible(cell) && !ignored(cell) && !readAloudOnly(cell) && cell.textContent.trim()) {
           const list = columns.get(column) ?? [];
           list.push(cell);
           columns.set(column, list);

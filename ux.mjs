@@ -495,7 +495,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
     if (el.matches('[data-ui-center="block"]')) blockCenter(el,style,box);
     if (!el.childElementCount && !el.textContent.trim() && el.matches('p,div,span,small,output')) blank(el,style,box);
     if (el.matches('summary,label:has(input:is([type="checkbox"],[type="radio"]))')) target(el,box);
-    if (!isComponent && !el.hasAttribute('data-ui-spacing') && el.matches('button,[role="button"],a[class*="button"]')) axisSpacing(el,style,'padding');
+    if (!isComponent && !el.hasAttribute('data-ui-spacing') && el.matches('button[class],[role="button"][class],a[class*="button"]')) axisSpacing(el,style,'padding');
     if (isComponent || el.hasAttribute('data-ui-spacing')) {
       axisSpacing(el,style,'padding');
       axisSpacing(el,style,'margin');
