@@ -66,10 +66,15 @@ async function showAll(page) {
     }
     scrollTo({top:start,behavior:'instant'});
     await frame();
-    await Promise.all(document.getAnimations()
-      .filter(animation => animation.playState === 'running' && animation.timeline === document.timeline && Number.isFinite(animation.effect.getComputedTiming().endTime))
-      .map(animation => animation.finished.catch(() => undefined)));
   });
+  await settle(page);
+}
+
+// Colours and positions halfway through a transition belong to neither state.
+async function settle(page) {
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter(animation => animation.playState === 'running' && animation.timeline === document.timeline && Number.isFinite(animation.effect.getComputedTiming().endTime))
+    .map(animation => animation.finished.catch(() => undefined))));
 }
 
 async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered, touch, ...overrides}, result) {
@@ -102,6 +107,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
     if (await page.locator(plan.selector).count() !== 1) throw new Error(`Interaction must match exactly one control: ${plan.selector}`);
   }
   const inspect = async () => {
+    await settle(page);
     findings.push(...await page.evaluate(inspectPage,options));
     if (overrides.ux) {
       const reference = page.url() === source ? result.ux ?? shared : undefined;

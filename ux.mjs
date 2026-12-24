@@ -337,6 +337,18 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
       -parseFloat(style.borderTopWidth)-parseFloat(style.borderBottomWidth);
     if (slack > tolerance) add('card-height',el,`Card has ${slack}px of extra height`);
   }
+  // WCAG 2.2 success criteria 2.5.5 and 2.5.8 exempt a target in a sentence: the line height sets its size.
+  function inSentence(el,style) {
+    if (!el.matches('a[href]') || style.display !== 'inline') return false;
+    let block = el.parentElement;
+    while (getComputedStyle(block).display === 'inline') block = block.parentElement;
+    const walker = document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const {data,parentElement:owner} = walker.currentNode;
+      if (/[\p{L}\p{N}]/u.test(data) && !owner.closest('a,button') && getComputedStyle(owner).display === (owner === block ? getComputedStyle(block).display : 'inline') && visible(owner)) return true;
+    }
+    return false;
+  }
   function blockCenter(el,style,box) {
     const boxes = contentBoxes(el);
     if (!boxes.length) return;
@@ -533,7 +545,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
       const dx = content.left+content.width/2-box.left-box.width/2, dy = content.top+content.height/2-box.top-box.height/2;
       if (content.width && (differs(dx,0) || differs(dy,0))) add('centering',el,`Label centre offset ${dx}px, ${dy}px`);
     }
-    if (touch && el.matches('a[href],button,input,textarea,select,summary,[role="button"],[role="link"],[role="checkbox"],[role="switch"],[role="tab"],[role="option"],[role="menuitem"],[tabindex]:not([tabindex^="-"])') && !el.matches(':disabled,[aria-disabled="true"]')) {
+    if (touch && el.matches('a[href],button,input,textarea,select,summary,[role="button"],[role="link"],[role="checkbox"],[role="switch"],[role="tab"],[role="option"],[role="menuitem"],[tabindex]:not([tabindex^="-"])') && !el.matches(':disabled,[aria-disabled="true"]') && !inSentence(el,style)) {
       const boxes = [box,...Array.from(el.labels ?? []).filter(visible).map(rect)];
       if (boxes.every(b => b.width < minimumTarget || b.height < minimumTarget)) add('target',el,`Target ${box.width}x${box.height}px is below ${minimumTarget}x${minimumTarget}px`);
     }

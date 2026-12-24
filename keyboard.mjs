@@ -62,14 +62,15 @@ export function readFocus() {
   const centerX = Math.min(Math.max(rect.left + rect.width / 2, 0), innerWidth - 1);
   const centerY = Math.min(Math.max(rect.top + rect.height / 2, 0), innerHeight - 1);
   const top = document.elementFromPoint(centerX, centerY);
+  const covered = !!top && top !== active && !active.contains(top) && !top.contains(active) && ![...active.labels ?? []].some(name => name.contains(top));
   const label = active.id ? `#${active.id}` : `${active.tagName.toLowerCase()}${active.className && typeof active.className === 'string' ? `.${active.className.trim().split(/\s+/).join('.')}` : ''}`;
   return {
     body: false, key: active.getAttribute('data-ui-kbd'), selector: label, tag: active.tagName.toLowerCase(),
     rect: {x: rect.x, y: rect.y, width: rect.width, height: rect.height},
     visible, viewport: {width: innerWidth, height: innerHeight},
     inViewport: rect.bottom > 0 && rect.right > 0 && rect.top < innerHeight && rect.left < innerWidth,
-    obscured: !!top && top !== active && !active.contains(top) && !top.contains(active),
-    obscuredBy: top && top !== active && !active.contains(top) && !top.contains(active) ? (top.id ? `#${top.id}` : top.tagName.toLowerCase()) : undefined,
+    obscured: covered,
+    obscuredBy: covered ? (top.id ? `#${top.id}` : top.tagName.toLowerCase()) : undefined,
   };
 }
 
@@ -160,7 +161,8 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, ux =
     const target = page.locator(`[${marker}="${state.key}"]`);
     if (ux) {
       const stop = await target.evaluate(el => {
-        const box = el.getBoundingClientRect();
+        // A link that wraps starts on its first line, and its bounding box starts at the next line's left edge.
+        const box = el.getClientRects()[0] ?? el.getBoundingClientRect();
         const tips = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
           .map(id => document.getElementById(id)).filter(node => node?.matches('[role="tooltip"]'));
         return {x:box.left+scrollX,y:box.top+scrollY,width:box.width,height:box.height,

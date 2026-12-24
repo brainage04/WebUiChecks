@@ -59,7 +59,7 @@ Build the site, then run `CHROMIUM_PATH="$(command -v chromium)" npx playwright 
 | Spacing | Like component groups share padding, title offsets and title-to-content gaps. Icons have space from adjacent labels, including wrapped icons and labels | `componentSelector`, `minimumIconGap` |
 | Component layout | With `ux: true`, the kit compares padding and margins across axes on components and elements marked `data-ui-spacing`. It skips automatic margins and one-sided spacing. | `componentSelector`, `tolerance` |
 | Label and value | With `ux: true`, a label and value on one line of a `data-ui-pair` element are at least three of the label's word spaces apart. A value that wraps below its label passes. | `pairGapSpaces` |
-| Touch size | With `ux: true`, the control or an associated label must measure at least 44 CSS pixels on both axes. This check applies even when no other target is nearby. | `uxTargetMinimum` |
+| Touch size | With `ux: true`, the control or an associated label must measure at least 44 CSS pixels on both axes. This check applies even when no other target is nearby. A link inside a sentence is exempt, as in WCAG 2.2 criterion 2.5.5. | `uxTargetMinimum` |
 | Text | Horizontal overflow, clipped vertical content, multiline buttons and single-word final lines fail | `tolerance` |
 | Touch targets | In touch geometries, controls smaller than `touchTargetMinimum` CSS pixels (WCAG 2.2 criterion 2.5.8, 24) fail when another target lies within a 24 px circle around them. Inline links inside text are exempt | `touchTargetMinimum` |
 | Load shift | Every route loads on the DevTools 3G preset with the cache disabled, at desktop and phone size. Cumulative Layout Shift above `load.shiftThreshold` (0.1) fails and names the moved elements | `load` |
