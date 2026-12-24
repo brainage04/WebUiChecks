@@ -72,6 +72,7 @@ const pages = new Map();
 before(async () => {
   for (const [name,{bad,good}] of Object.entries(faults)) { pages.set(`/${pages.size}`,bad); pages.set(`/${pages.size}`,good); faults[name].routes = [`/${pages.size-2}`,`/${pages.size-1}`]; }
   for (const [name,html] of Object.entries(clean)) { clean[name] = `/${pages.size}`; pages.set(clean[name],html); }
+  pages.set('/smooth',wrap('<button id="first">First</button><p style="margin-bottom:4000px">Above</p><button id="last">Last</button><p style="margin-bottom:900px">Below</p>','html{scroll-behavior:smooth}'));
   pages.set('/licence.txt','-'.repeat(200));
   pages.set('/orphan',wrap('<p id="orphan">Three short words that then end alone.</p>','p{width:35ch}'));
   pages.set('/alone',wrap('<h2><a href="#project">Project</a></h2>'));
@@ -102,6 +103,16 @@ test('a link that stands alone still needs a full-size target',async () => {
   const alone = await findings('/alone',phoneWidth);
   assert.deepEqual([...new Set(alone.map(finding => finding.check))],['target']);
 });
+test('the keyboard check looks at a control once the page has stopped scrolling to it',async () => {
+  const page = await browser.newPage({viewport:{width:640,height:400}});
+  const result = {findings:[]};
+  try {
+    await auditKeyboard(page,{baseURL,route:'/smooth',result});
+    assert.deepEqual(result.findings,[]);
+    assert.deepEqual(result.keyboard.stops,['#first','#last']);
+  } finally { await page.close(); }
+});
+
 test('the keyboard check accepts a file input under its own label and a link that wraps',async () => {
   const page = await browser.newPage({viewport:{width:320,height:600}});
   try {
