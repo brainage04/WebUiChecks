@@ -51,6 +51,7 @@ const clean = {
   'opening a disclosure moves what follows it': wrap(disclosure('')),
   'a list in a table cell starts at its marker': wrap('<table style="text-align:left;border-spacing:0"><tr><th style="padding:8px">Needed for</th></tr><tr><td style="padding:8px"><ul style="margin:0;padding-left:24px"><li>Cookies</li></ul></td></tr></table>'),
   'separators between facts are not words': wrap(facts),
+  'a separator takes room between the last two words': wrap('<p style="width:23ch">26.3 | fabric | server-side | unreleased</p>'),
   'text laid over a picture': wrap('<div style="position:relative;isolation:isolate;height:200px"><div style="position:absolute;inset:0;z-index:-1"><canvas style="width:100%;height:100%"></canvas></div><p style="color:#fff">Words on a picture</p></div>'),
   'a link to a text file': wrap('<a style="display:inline-block;width:80px;height:44px" href="/licence.txt">Licence</a>'),
   'a card beside one that has not faded in yet': wrap('<div class="cards" style="grid-auto-rows:1fr;align-items:stretch"><div class="card"><p>Allowed</p></div><div class="card" style="opacity:0"><p>Not allowed, with the reasons why, on many lines</p></div></div>',card),
@@ -162,6 +163,15 @@ test('focus goes card by card, and going back up inside one column fails',async 
 test('a control is found again after a link before it gets its address',async () => {
   pages.set('/late',wrap('<a id="download" hidden></a><button style="width:80px;height:44px;padding:0;border:0" onclick="download.href=\'#file\'">Render</button><a style="display:inline-block;width:80px;height:44px" href="#end">End</a><script>if(sessionStorage.seen)download.href="#file";sessionStorage.seen=1</script>'));
   assert.deepEqual(await findings('/late'),[]);
+});
+
+test('pressing links that open tabs does not stall the next control',async () => {
+  const link = '<a target="_blank" style="display:inline-block;width:80px;height:44px" href="https://example.invalid/">Out</a>';
+  pages.set('/tabs',wrap(link.repeat(8)));
+  const started = performance.now();
+  assert.deepEqual(await findings('/tabs'),[]);
+  const perLinkMs = 2_000;
+  assert.ok(performance.now()-started < 8*perLinkMs,`${Math.round(performance.now()-started)}ms for 8 links`);
 });
 
 test('a finding quotes its element and a shift gives both sizes', async () => {

@@ -75,7 +75,9 @@ async function showAll(page) {
 async function settle(page) {
   await page.evaluate(async () => {
     // What just scrolled into view starts its animation within two frames.
-    for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame);
+    // A page behind another tab gets no frames.
+    const longestFrameMs = 100;
+    for (let frame = 0; frame < 2; frame++) await new Promise(resolve => { requestAnimationFrame(resolve); setTimeout(resolve,longestFrameMs); });
     await Promise.all(document.getAnimations()
       .filter(animation => animation.playState === 'running' && animation.timeline === document.timeline && Number.isFinite(animation.effect.getComputedTiming().endTime))
       .map(animation => animation.finished.catch(() => undefined)));
@@ -105,7 +107,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   }
   observations.set(page,findings);
   // A tab that a link opens can take the size away from the page that is being watched.
-  const closeTab = tab => tab.close().catch(() => undefined);
+  const closeTab = tab => tab.close().then(() => page.bringToFront()).catch(() => undefined);
   page.on('popup',closeTab);
   try { return await auditControls(); }
   finally { page.off('popup',closeTab); }

@@ -119,7 +119,7 @@ export function inspectPage(options) {
           const pen = document.createElement('canvas').getContext('2d');
           pen.font = style.font;
           pen.letterSpacing = style.letterSpacing;
-          const together = wordBoxes.flat().reduce((sum,box) => sum + box.width,pen.measureText(' ').width);
+          const together = wordBoxes.flat().reduce((sum,box) => sum + box.width,pen.measureText(text.slice(words[0].index + words[0][0].length,words[1].index).replace(/\s+/g,' ')).width);
           let holder = nodes.at(-1).node.parentElement;
           while (holder !== element && getComputedStyle(holder).display.startsWith('inline')) holder = holder.parentElement;
           const inner = getComputedStyle(holder);
