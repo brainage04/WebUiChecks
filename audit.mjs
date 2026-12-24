@@ -171,6 +171,9 @@ export function inspectPage(options) {
         column += columnSpan;
       }
     });
+    // On a phone a table's cells may stand under each other, and then it has no columns to compare.
+    const stacked = rows.map(row => [...row.children].filter(cell => visible(cell) && !readAloudOnly(cell)).map(rect)).filter(boxes => boxes.length > 1);
+    if (stacked.length && stacked.every(([first,second]) => second.top >= first.bottom - options.tolerance)) columns.clear();
     for (const cells of columns.values()) {
       const alignment = cell => {
         const style = getComputedStyle(cell);
@@ -207,7 +210,8 @@ export function inspectPage(options) {
   for (const list of document.querySelectorAll('ul,ol,[role="list"]')) {
     if (!visible(list) || ignored(list)) continue;
     const items = [...list.children].filter(element => visible(element) && !ignored(element));
-    if (items.length > 1 && items.some(item => Math.abs(rect(item).left - rect(items[0]).left) > options.tolerance || Math.abs(rect(item).right - rect(items[0]).right) > options.tolerance)) add('alignment', list, 'List items do not share column edges');
+    const sideBySide = items.some((item,index) => index && rect(item).top < rect(items[index-1]).bottom - options.tolerance);
+    if (items.length > 1 && !sideBySide && items.some(item => Math.abs(rect(item).left - rect(items[0]).left) > options.tolerance || Math.abs(rect(item).right - rect(items[0]).right) > options.tolerance)) add('alignment', list, 'List items do not share column edges');
   }
   const groups = new Map();
   for (const component of document.querySelectorAll(options.componentSelector)) {
@@ -218,12 +222,15 @@ export function inspectPage(options) {
     const spacing = ['paddingTop','paddingRight','paddingBottom','paddingLeft'].map(property => parseFloat(style[property]));
     if (heading) {
       const centred = heading.closest('[data-ui-center="block"]');
-      spacing.push(centred && component.contains(centred) ? 0 : rect(heading).top - rect(component).top, rect(heading).left - rect(component).left);
+      // The title's place counts from the box that pads it: a picture above that box may have any height.
+      let frame = heading.parentElement;
+      while (frame !== component && !parseFloat(getComputedStyle(frame).paddingTop)) frame = frame.parentElement;
+      spacing.push(centred && component.contains(centred) ? 0 : rect(heading).top - rect(frame).top, rect(heading).left - rect(component).left);
       let following = heading;
       let content;
       while (following && following !== component && !content) {
         for (let sibling = following.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
-          if (visible(sibling) && !ignored(sibling)) { content = sibling; break; }
+          if (visible(sibling) && !ignored(sibling) && rect(sibling).top >= rect(heading).bottom - options.tolerance) { content = sibling; break; }
         }
         following = following.parentElement;
       }

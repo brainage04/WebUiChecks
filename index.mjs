@@ -77,6 +77,11 @@ async function settle(page) {
     .map(animation => animation.finished.catch(() => undefined))));
 }
 
+function insideFrame(request) {
+  try { return !!request.frame().parentFrame(); }
+  catch { return false; } // Playwright throws for a new tab's first request, which comes before its frame exists.
+}
+
 async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered, touch, ...overrides}, result) {
   const options = {...Object.fromEntries(Object.entries(defaults).map(([key,value]) => [key,overrides[key] ?? value])),touch:!!touch};
   for (const key of ['tolerance','errorDistance','minimumIconGap','minimumWasteWidth','tableInset','observationMs','touchTargetMinimum']) {
@@ -89,7 +94,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
     // Another site is not under test: an empty answer to a link that leads there keeps the page where it is.
     await page.context().route(url => /^https?:$/.test(url.protocol) && url.origin !== new URL(baseURL).origin,route => {
       const request = route.request();
-      return request.isNavigationRequest() && !request.frame().parentFrame() ? route.fulfill({status:204}) : route.fallback();
+      return request.isNavigationRequest() && !insideFrame(request) ? route.fulfill({status:204}) : route.fallback();
     });
     await page.exposeFunction('__webUiCheckReport',finding => observations.get(page)?.push(finding));
   }

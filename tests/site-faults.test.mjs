@@ -29,11 +29,26 @@ const faults = {
     bad:wrap('<a id="go" class="action-button" href="#go" style="display:inline-block;padding:9px 13px">Go</a>'),
     good:wrap('<a id="go" class="action-button" href="#go" style="display:inline-block;padding:11px">Go</a>'),
   },
+  'a list item that starts further in than the others': {
+    check:'alignment',selector:'ul',
+    bad:wrap('<ul style="margin:0;list-style:none;padding:0"><li>One</li><li style="margin-left:12px">Two</li></ul>'),
+    good:wrap('<ul style="margin:0;list-style:none;padding:0"><li>One</li><li>Two</li></ul>'),
+  },
+  'a title that starts lower in one card than in the other': {
+    check:'spacing',selector:'article.show',
+    bad:wrap(`<div style="display:grid;gap:16px">${showcase(100)}${showcase(100).replace('padding:16px','padding:24px 16px 16px')}</div>`),
+    good:wrap(`<div style="display:grid;gap:16px">${showcase(100)}${showcase(100)}</div>`),
+  },
   'content off the middle of a centred card': {
     check:'block-center',selector:'div',bad:wrap(centred('40px 16px 0')),good:wrap(centred('0 16px')),
   },
 };
+const showcase = (height,pill) => `<article class="show" style="border:1px solid #777"><div style="height:${height}px;background:#cde"></div><div style="padding:16px"><h3 style="display:inline-block">Duels</h3>${pill ? ' <span>New</span>' : ''}<p>Play</p></div></article>`;
+const boxes = '<li style="border:1px solid #777;padding:8px">';
 const clean = {
+  'a list whose items stand side by side': wrap(`<ul style="display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0">${boxes}Duels</li>${boxes}Races</li>${boxes}Arena</li></ul>`),
+  'a table stacked for a phone': wrap('<table style="display:block"><tbody style="display:block">'+['Sodium','Lithium and more words'].map(name => `<tr style="display:block"><th scope="row" style="display:block;text-align:left">${name}</th><td style="display:block">Yes</td></tr>`).join('')+'</tbody></table>'),
+  'a title under a picture of any height, beside a badge': wrap(`<div style="display:grid;gap:16px">${showcase(100)}${showcase(60,true)}</div>`),
   'a hidden select label and a hidden table head are not read as visible text': wrap(`<h2>Rates <span style="display:inline-block;width:56px;overflow:hidden"><label for="money" style="${hiddenText}">Currency of every price</label><select id="money" style="width:56px;height:44px"><option>AU</select></span></h2><div><table style="display:block;width:200px"><thead style="${hiddenText};display:block"><tr style="display:block"><th style="text-align:left">A long column heading that is only read aloud</table></div>`),
   'a select is as wide as its spaced text': wrap('<label>Rate</label><br><select aria-label="Rate" style="appearance:none;border:0;padding:0;width:92px;height:44px;letter-spacing:-2px;font:20px monospace"><option>AUD 12.00</select>'),
   'an empty line that shares its cell with other text': wrap('<div style="display:grid"><p style="grid-area:1/1">Client scripts live here</p><p style="grid-area:1/1" id="later"></p></div>'),
