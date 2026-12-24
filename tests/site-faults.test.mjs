@@ -6,7 +6,7 @@ import {auditRoute} from '../index.mjs';
 import {auditKeyboard} from '../keyboard.mjs';
 
 const phoneWidth = 320;
-const wrap = (body,style = '') => `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Page</title><style>*{box-sizing:border-box}body{margin:8px;font:16px/1.5 monospace;color:#111;background:#fff}p,h1,h2,h3{margin:0}${style}</style><body>${body}`;
+const wrap = (body,style = '') => `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Page</title><style>*{box-sizing:border-box}body{margin:8px;font:16px/1.5 monospace;color:#111;background:#fff}p,h1,h2,h3{margin:0}a,a:active{color:#024}${style}</style><body>${body}`;
 const card = '.cards{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}.card{padding:16px;border:1px solid #777}';
 const cards = short => `<div class="cards"><div class="card" id="tall" style="height:120px"><p>Allowed</p></div><div class="card" id="short" style="height:${short}px"><p>Not allowed</p></div></div>`;
 const reveal = '<script>const seen=new IntersectionObserver(entries=>entries.forEach(entry=>entry.isIntersecting&&entry.target.classList.add("in")),{threshold:.2});document.querySelectorAll(".card").forEach(item=>seen.observe(item))</script>';
@@ -39,7 +39,7 @@ const clean = {
   'an empty line that shares its cell with other text': wrap('<div style="display:grid"><p style="grid-area:1/1">Client scripts live here</p><p style="grid-area:1/1" id="later"></p></div>'),
   'a sticky header stays put when a control scrolls the page': wrap('<header style="position:sticky;top:0;height:44px">Site</header><p style="margin-bottom:3000px">Above</p><button id="top" style="width:80px;height:44px;padding:0;border:0" onclick="scrollTo(0,0)">Top</button>'),
   'a colour is read after its transition': wrap('<button id="theme" class="on" style="width:80px;height:44px;padding:0;border:0" onclick="document.body.classList.toggle(\'dark\')">Theme</button><p>Words to read</p>','body,button,p{transition:color 280ms ease-out,background-color 280ms ease-out;transition-delay:250ms}.dark,.dark *{background:#111;color:#eee}'),
-  'a link in a sentence keeps the height of its line': wrap('<p>The clip is from <a href="#more">a long livestream title</a> on a video site.</p>'),
+  'a link in a sentence keeps the height of its line': wrap('<p>The clip is from <a href="#more">a long livestream title</a> on his page.</p>'),
   'two last words that cannot share a line': wrap('<h1 style="font-size:40px">Terminal style websites</h1>'),
 };
 
@@ -50,7 +50,7 @@ before(async () => {
   for (const [name,html] of Object.entries(clean)) { clean[name] = `/${pages.size}`; pages.set(clean[name],html); }
   pages.set('/orphan',wrap('<p id="orphan">Three short words that then end alone.</p>','p{width:35ch}'));
   pages.set('/alone',wrap('<h2><a href="#project">Project</a></h2>'));
-  pages.set('/keyboard',wrap(`<label style="display:block;position:relative;padding:20px"><span>Drop or paste a picture here</span><input type="file" aria-label="Picture" style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%)"></label><p>Read about all of <a href="#one">the first long link</a> and <a href="#two">the other one</a>.</p>`,'label:focus-within{outline:2px solid #111}'));
+  pages.set('/keyboard',wrap(`<label style="display:block;position:relative;padding:20px"><span>Drop or paste a picture here</span><input type="file" aria-label="Picture" style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%)"></label><p>Read about all of <a href="#one">the first long link</a> and <a href="#two">the other one</a>.</p>`,'label:focus-within{background:#cde}'));
   pages.set('/grows',wrap('<button id="play" style="width:80px;height:44px;padding:0;border:0" onclick="this.style.width=\'60px\'">Play</button>'));
   server = createServer((request,response) => { response.setHeader('content-type','text/html'); response.end(pages.get(request.url)); });
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
