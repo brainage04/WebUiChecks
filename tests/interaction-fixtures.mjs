@@ -34,6 +34,7 @@ export const keyboardPages = {
   'dialog-focus': {expected: /opened but focus stayed outside/, render: bad => bad
     ? `<button id="open" onclick="document.querySelector('#dlg').hidden=false">Open</button><div id="dlg" role="dialog" aria-modal="true" aria-label="Settings" hidden style="border:1px solid;padding:16px"><button id="done" onclick="document.querySelector('#dlg').hidden=true">Done</button></div>`
     : `<button id="open" onclick="document.querySelector('#dlg').showModal()">Open</button><dialog id="dlg" aria-label="Settings"><button id="done" onclick="this.closest('dialog').close()">Done</button></dialog>`},
+  'controls-in-closed-disclosure': {goodOnly: true, render: () => '<details><summary>More</summary><details><summary>Inner</summary><p>Text</p></details><a href="#x">Open</a></details><button onclick="this.dataset.saved=1">Save</button>'},
   'button-in-disclosure': {goodOnly: true, render: () => '<details open><summary>More</summary><button id="save" onclick="this.dataset.saved=1">Save</button></details>'},
   'select-name': {expected: /no accessible name/, render: bad => `${bad ? '' : '<label for="s">Colour</label>'}<select id="s"><option>Red</option><option>Blue</option></select><textarea aria-label="Notes">Initial</textarea>`},
   'expanded-stays': {expected: /aria-expanded stays/, render: bad => `<button aria-expanded="false" aria-controls="panel" onclick="${bad ? '' : "this.setAttribute('aria-expanded','true');document.querySelector('#panel').hidden=false"}">Details</button><div id="panel" hidden>More</div>`},

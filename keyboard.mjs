@@ -14,7 +14,7 @@ export function inspectKeyboard() {
   const marker = 'data-ui-kbd';
   const label = element => element.id ? `#${element.id}` : `${element.tagName.toLowerCase()}${element.className && typeof element.className === 'string' ? `.${element.className.trim().split(/\s+/).join('.')}` : ''}`;
   const modal = document.querySelector('dialog:modal');
-  const hidden = element => !element.getClientRects().length || getComputedStyle(element).visibility === 'hidden' || element.closest('[inert],[data-ui-check-ignore]') || (modal && !modal.contains(element));
+  const hidden = element => !element.checkVisibility() || !element.getClientRects().length || getComputedStyle(element).visibility === 'hidden' || element.closest('[inert],[data-ui-check-ignore]') || (modal && !modal.contains(element));
   const nativeSelector = 'a[href],button,input:not([type="hidden"]),select,textarea,summary,iframe,audio[controls],video[controls],[contenteditable=""],[contenteditable="true"]';
   const composite = '[role="tablist"],[role="radiogroup"],[role="menu"],[role="menubar"],[role="listbox"],[role="toolbar"],[role="grid"],[role="tree"],[role="treegrid"]';
   const findings = [];
