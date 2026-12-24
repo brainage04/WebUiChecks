@@ -134,9 +134,12 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, ux =
   for (let press = 0; press < limit + lost; press++) {
     await page.keyboard.press('Tab');
     let state = await page.evaluate(readFocus);
-    for (let wait = 0; wait < options.scrollSettleChecks && !state.body && (!state.visible || !state.inViewport); wait++) {
+    // Tab can start a smooth scroll, and a control that is still moving is not where it was read.
+    for (let wait = 0; wait < options.scrollSettleChecks && !state.body; wait++) {
+      const before = state;
       await page.waitForTimeout(options.scrollSettleMs);
       state = await page.evaluate(readFocus);
+      if (state.body || state.visible && state.inViewport && state.key === before.key && state.rect.x === before.rect.x && state.rect.y === before.rect.y) break;
     }
     if (state.body && inheritedFocus && !seen.size) {
       inheritedFocus = false;
