@@ -1,0 +1,74 @@
+import {after,before,test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {chromium} from '@playwright/test';
+import {auditRoute} from '../index.mjs';
+
+const phoneWidth = 320;
+const wrap = (body,style = '') => `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Page</title><style>*{box-sizing:border-box}body{margin:8px;font:16px/1.5 monospace;color:#111;background:#fff}p,h1,h2,h3{margin:0}${style}</style><body>${body}`;
+const card = '.cards{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}.card{padding:16px;border:1px solid #777}';
+const cards = short => `<div class="cards"><div class="card" id="tall" style="height:120px">Allowed</div><div class="card" id="short" style="height:${short}px">Not allowed</div></div>`;
+const reveal = '<script>const seen=new IntersectionObserver(entries=>entries.forEach(entry=>entry.isIntersecting&&entry.target.classList.add("in")),{threshold:.2});document.querySelectorAll(".card").forEach(item=>seen.observe(item))</script>';
+const fades = '.card{opacity:0;translate:0 20px;transition:opacity 200ms ease-out,translate 200ms ease-out}.card.in{opacity:1;translate:0 0}';
+const hiddenText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
+const centred = padding => `<div style="display:grid;gap:16px">${['One','Two'].map((name,index) => `<article class="wide" style="display:grid;height:160px;border:1px solid #777"><div data-ui-center="block" style="display:flex;flex-direction:column;justify-content:center;padding:${padding}"><h2>${name}</h2><p>${'Words in a line. '.repeat(index*8+1)}</p></div></article>`).join('')}</div>`;
+
+const faults = {
+  'cards that fade in further down are measured': {
+    check:'card-height',selector:'#short',
+    bad:wrap(`<div style="height:2000px"></div>${cards(90)}${reveal}`,card+fades),good:wrap(`<div style="height:2000px"></div>${cards(120)}${reveal}`,card+fades),
+  },
+  'an empty line that keeps its height': {
+    check:'blank-space',selector:'#file',
+    bad:wrap('<p>Above</p><p id="file" style="min-height:22px" aria-live="polite"></p><p>Below</p>'),
+    good:wrap('<p>Above</p><p id="file" aria-live="polite"></p><p>Below</p><div style="height:20px;background:#ccc"></div><div style="height:20px;border-top:1px solid #777"></div>'),
+  },
+  'button padding differs between its axes': {
+    check:'axis-spacing',selector:'#go',
+    bad:wrap('<a id="go" class="action-button" href="#go" style="display:inline-block;padding:9px 13px">Go</a>'),
+    good:wrap('<a id="go" class="action-button" href="#go" style="display:inline-block;padding:11px">Go</a>'),
+  },
+  'content off the middle of a centred card': {
+    check:'block-center',selector:'div',bad:wrap(centred('40px 16px 0')),good:wrap(centred('0 16px')),
+  },
+};
+const clean = {
+  'a hidden select label and a hidden table head are not read as visible text': wrap(`<h2>Rates <span style="display:inline-block;width:56px;overflow:hidden"><label for="money" style="${hiddenText}">Currency of every price</label><select id="money" style="width:56px"><option>AU</select></span></h2><div><table style="display:block;width:200px"><thead style="${hiddenText};display:block"><tr style="display:block"><th style="text-align:left">A long column heading that is only read aloud</table></div>`),
+  'a select is as wide as its spaced text': wrap('<label>Rate</label><br><select aria-label="Rate" style="appearance:none;border:0;padding:0;width:75px;letter-spacing:-2px;font:20px monospace"><option>AUD 12.00</select>'),
+  'two last words that cannot share a line': wrap('<h1 style="font-size:40px">Terminal style websites</h1>'),
+  'a sticky header stays put while the page scrolls smoothly to a control': wrap('<header style="position:sticky;top:0;height:40px;background:#eee">Site</header><div style="height:3000px"></div><button id="end" style="width:80px;height:44px">End</button>','html{scroll-behavior:smooth}'),
+};
+
+let server,browser,baseURL;
+const pages = new Map();
+before(async () => {
+  for (const [name,{bad,good}] of Object.entries(faults)) { pages.set(`/${pages.size}`,bad); pages.set(`/${pages.size}`,good); faults[name].routes = [`/${pages.size-2}`,`/${pages.size-1}`]; }
+  for (const [name,html] of Object.entries(clean)) { clean[name] = `/${pages.size}`; pages.set(clean[name],html); }
+  pages.set('/orphan',wrap('<p id="orphan">Three short words that then end alone.</p>','p{width:35ch}'));
+  pages.set('/grows',wrap('<button id="play" style="width:80px;height:44px;padding:0;border:0" onclick="this.style.width=\'60px\'">Play</button>'));
+  server = createServer((request,response) => { response.setHeader('content-type','text/html'); response.end(pages.get(request.url)); });
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+  baseURL = `http://127.0.0.1:${server.address().port}`;
+  browser = await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
+});
+after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
+
+async function findings(route,width = 640) {
+  const context = await browser.newContext({viewport:{width,height:600}});
+  try { return (await auditRoute(await context.newPage(),{baseURL,route,ux:true,observationMs:100,repetitions:1})).findings; }
+  finally { await context.close(); }
+}
+
+for (const name of Object.keys(faults)) test(name,async () => {
+  const {check,selector,routes:[bad,good]} = faults[name];
+  assert.ok((await findings(bad)).some(finding => finding.check === check && finding.selector === selector),`${check} is missing`);
+  assert.deepEqual(await findings(good),[]);
+});
+for (const name of Object.keys(clean)) test(name,async () => assert.deepEqual(await findings(clean[name],phoneWidth),[]));
+
+test('a finding quotes its element and a shift gives both sizes', async () => {
+  const orphan = (await findings('/orphan')).find(finding => finding.check === 'text');
+  assert.equal(orphan.text,'Three short words that then end alone.');
+  const shift = (await findings('/grows')).find(finding => finding.check === 'shift');
+  assert.match(shift.message,/80x44px to 60x44px/);
+});
