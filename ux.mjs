@@ -81,20 +81,19 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
     return alpha === 1 ? top : [0,1,2].map(i => top[i]*alpha+base[i]*(1-alpha));
   }
   // A picture laid under the text is its background, and only its pixels tell the contrast.
-  function overPicture(el) {
-    const box = rect(el);
-    for (let node = el; node.parentElement; node = node.parentElement) {
-      for (const other of node.parentElement.children) {
-        if (other === node || !['absolute','fixed'].includes(getComputedStyle(other).position) || !(other.matches('img,video,canvas') || other.querySelector('img,video,canvas'))) continue;
-        const b = rect(other);
+  function besidePicture(node,box) {
+    for (const other of node.parentElement?.children ?? []) {
+      if (other === node || !['absolute','fixed'].includes(getComputedStyle(other).position)) continue;
+      for (const media of [other,...other.querySelectorAll('img,video,canvas')]) {
+        if (!media.matches('img,video,canvas') || !visible(media)) continue;
+        const b = rect(media);
         if (b.top < box.bottom && b.bottom > box.top && b.left < box.right && b.right > box.left) return true;
       }
     }
     return false;
   }
   function contrast(el,color,minimum) {
-    if (overPicture(el)) return false;
-    const layers = [];
+    const box = rect(el), layers = [];
     let base;
     for (let node = el; node; node = node.parentElement) {
       const style = getComputedStyle(node);
@@ -104,6 +103,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
       const layer = rgba(style.backgroundColor);
       if (layer[3] === 1) base = layer;
       else if (layer[3]) layers.push(layer);
+      if (!base && besidePicture(node,box)) return false;
     }
     if (!base && getComputedStyle(document.documentElement).colorScheme !== 'normal') return false;
     base ??= rgba('white');
@@ -354,12 +354,16 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
   // WCAG 2.2 success criteria 2.5.5 and 2.5.8 exempt a target in a sentence: the line height sets its size.
   function inSentence(el,style) {
     if (!el.matches('a[href]') || style.display !== 'inline') return false;
-    let block = el.parentElement;
-    while (getComputedStyle(block).display === 'inline') block = block.parentElement;
+    const flow = element => {
+      let block = element;
+      while (getComputedStyle(block).display === 'inline') block = block.parentElement;
+      return block;
+    };
+    const block = flow(el.parentElement);
     const walker = document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const {data,parentElement:owner} = walker.currentNode;
-      if (/[\p{L}\p{N}]/u.test(data) && !owner.closest('a,button') && getComputedStyle(owner).display === (owner === block ? getComputedStyle(block).display : 'inline') && visible(owner)) return true;
+      if (/[\p{L}\p{N}]/u.test(data) && !owner.closest('a,button') && flow(owner) === block && visible(owner)) return true;
     }
     return false;
   }

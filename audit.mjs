@@ -99,7 +99,7 @@ export function inspectPage(options) {
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
         while (walker.nextNode()) {
           const node = walker.currentNode;
-          if (!visible(node.parentElement) || ignored(node.parentElement) || node.parentElement.closest('svg,[data-ui-icon]')) continue;
+          if (!visible(node.parentElement) || ignored(node.parentElement) || node.parentElement.closest('svg,[data-ui-icon]') || readAloudOnly(node.parentElement)) continue;
           nodes.push({node, start: text.length, end: text.length + node.textContent.length});
           text += node.textContent;
         }
@@ -300,7 +300,7 @@ export function startObservation({selector, options, reportBinding, expectedChan
   const pending = [];
   const visible = element => element.getClientRects().length && element.checkVisibility({opacityProperty:true,visibilityProperty:true});
   const ignored = element => element.closest('[data-ui-check-ignore]');
-  // Opening a details element makes it and everything around it longer and moves what follows down, and nothing else.
+  // Pressing a summary shows or hides what is in its details, resizes the elements around it and moves what follows, and nothing else.
   const details = control.matches('summary') ? control.parentElement : undefined;
   const opens = (element,before,bounds) => {
     if (!details || element === control || Math.abs(bounds.x + scrollX - before[0]) > options.tolerance || Math.abs(bounds.width - before[2]) > options.tolerance) return false;
@@ -360,6 +360,7 @@ export function startObservation({selector, options, reportBinding, expectedChan
       const stays = before.scroll && bounds && Math.abs(bounds.x + before.scroll[0] - before.bounds[0]) <= options.tolerance && Math.abs(bounds.y + before.scroll[1] - before.bounds[1]) <= options.tolerance;
       const moved = bounds && (!stays && (Math.abs(bounds.x + scrollX - before.bounds[0]) > options.tolerance || Math.abs(bounds.y + scrollY - before.bounds[1]) > options.tolerance) || Math.abs(bounds.width - before.bounds[2]) > options.tolerance || Math.abs(bounds.height - before.bounds[3]) > options.tolerance);
       if (moved && visible(current) && opens(current,before.bounds,bounds)) continue;
+      if (current !== control && details?.contains(current) && !visible(current)) continue;
       if (!current || !visible(current) || moved) {
         const size = values => `${Math.round(values[2])}x${Math.round(values[3])}px`;
         const now = current && visible(current) ? box(current) : undefined;

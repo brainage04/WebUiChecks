@@ -140,11 +140,11 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   const inspected = new Set();
   const inspect = async () => {
     await settle(page);
-    // The same document with the same focus and size gives the same findings.
+    // The same document with the same focus, field values and size gives the same findings.
     const state = await page.evaluate(marker => {
       const every = [...document.querySelectorAll('*')];
-      const checked = every.filter(element => element.checked || element.matches(':popover-open')).map(element => every.indexOf(element));
-      return [location.href,innerWidth,every.indexOf(document.activeElement),checked,document.documentElement.outerHTML.replaceAll(` ${marker}=""`,'')].join('\n');
+      const live = every.flatMap((element,index) => element.matches('input,select,textarea,:popover-open,:modal') ? [index,element.value,element.checked] : []);
+      return [location.href,innerWidth,every.indexOf(document.activeElement),JSON.stringify(live),document.documentElement.outerHTML.replaceAll(` ${marker}=""`,'')].join('\n');
     },activeMarker);
     if (inspected.has(state)) return;
     inspected.add(state);
