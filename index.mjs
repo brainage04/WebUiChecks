@@ -38,6 +38,7 @@ export const defaultMatrix = Object.freeze([
 ]);
 const controlSelector = 'button,input:not([type="hidden"]),select,textarea,a[href],summary,[role="button"],[contenteditable="true"]';
 const observations = new WeakMap();
+const activeMarker = 'data-ui-check-active';
 export const timeoutPolicy = Object.freeze({baseMs:30_000, actionMs:5_000, perControlOverheadMs:4_000, maximumMs:600_000, loadMs:180_000, keyboardMs:180_000, screenshotMs:30_000});
 
 export async function auditRoute(page, config) {
@@ -72,9 +73,13 @@ async function showAll(page) {
 
 // Colours and positions halfway through a transition belong to neither state.
 async function settle(page) {
-  await page.evaluate(() => Promise.all(document.getAnimations()
-    .filter(animation => animation.playState === 'running' && animation.timeline === document.timeline && Number.isFinite(animation.effect.getComputedTiming().endTime))
-    .map(animation => animation.finished.catch(() => undefined))));
+  await page.evaluate(async () => {
+    // What just scrolled into view starts its animation within two frames.
+    for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame);
+    await Promise.all(document.getAnimations()
+      .filter(animation => animation.playState === 'running' && animation.timeline === document.timeline && Number.isFinite(animation.effect.getComputedTiming().endTime))
+      .map(animation => animation.finished.catch(() => undefined)));
+  });
 }
 
 function insideFrame(request) {
@@ -125,8 +130,17 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   for (const plan of interactions ?? []) {
     if (await page.locator(plan.selector).count() !== 1) throw new Error(`Interaction must match exactly one control: ${plan.selector}`);
   }
+  const inspected = new Set();
   const inspect = async () => {
     await settle(page);
+    // The same document with the same focus and size gives the same findings.
+    const state = await page.evaluate(marker => {
+      const every = [...document.querySelectorAll('*')];
+      const checked = every.filter(element => element.checked || element.matches(':popover-open')).map(element => every.indexOf(element));
+      return [location.href,innerWidth,every.indexOf(document.activeElement),checked,document.documentElement.outerHTML.replaceAll(` ${marker}=""`,'')].join('\n');
+    },activeMarker);
+    if (inspected.has(state)) return;
+    inspected.add(state);
     findings.push(...await page.evaluate(inspectPage,options));
     if (overrides.ux) {
       const reference = page.url() === source ? result.ux ?? shared : undefined;
@@ -150,7 +164,14 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   }
   const selectors = [controlSelector,...(interactions ?? []).map(plan => plan.selector)].join(',');
   const discovered = await page.locator(selectors).evaluateAll((elements, overrides) => elements.map((element,index) => ({
-    index, tag:element.tagName,type:element.type, editable:element.isContentEditable,
+    index, path:(() => {
+      const steps = [];
+      for (let current = element; current !== document.documentElement; current = current.parentElement) {
+        if (current.id && document.querySelectorAll(`#${CSS.escape(current.id)}`).length === 1) return [`#${CSS.escape(current.id)}`,...steps].join(' > ');
+        steps.unshift(`${current.localName}:nth-child(${[...current.parentElement.children].indexOf(current)+1})`);
+      }
+      return ['html',...steps].join(' > ');
+    })(), tag:element.tagName,type:element.type, editable:element.isContentEditable,
     overrideIndex:overrides.findIndex(selector => element.matches(selector)),
     ignored:!!element.closest('[data-ui-check-ignore]'),
     offPage:(rect => {
@@ -166,11 +187,12 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   for (const item of discovered) {
     const plan = {
       index:item.index,
+      path:item.path,
       action:item.tag === 'SELECT' ? 'select' : item.type === 'range' ? 'adjust' : item.type === 'color' ? 'custom' : item.editable || ['TEXTAREA','INPUT'].includes(item.tag) && !['button','submit','checkbox','radio','file','reset','image'].includes(item.type) ? 'fill' : 'click',
       value:inputValues[item.type],
       ...(interactions ?? [])[item.overrideIndex],
     };
-    const locator = plan.selector ? page.locator(plan.selector) : page.locator(selectors).nth(plan.index);
+    const locator = plan.selector ? page.locator(plan.selector) : page.locator(plan.path);
     const reason = item.ignored ? 'Explicitly ignored subtree' : item.offPage ? 'Positioned off the page until focused, covered by the keyboard test' : !await locator.isVisible() ? 'Not visible' : !await locator.isEnabled() ? 'Not enabled' : ['fill','select'].includes(plan.action) && !await locator.isEditable() ? 'Not editable' : undefined;
     if (reason) {
       if (item.overrideIndex !== -1) throw new Error(`Explicit interaction cannot run: ${plan.selector}: ${reason}`);
@@ -180,16 +202,15 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   result.controls = plans.length;
   await onDiscovered?.(plans.length);
   for (const plan of plans) {
-    const locator = plan.selector ? page.locator(plan.selector) : page.locator(selectors).nth(plan.index);
-    const marker = 'data-ui-check-active';
-    const selector = `[${marker}]`;
+    const locator = plan.selector ? page.locator(plan.selector) : page.locator(plan.path);
+    const selector = `[${activeMarker}]`;
     const prepare = async () => {
       await load();
       if (await locator.count() !== 1) throw new Error(`Interaction must match exactly one control: ${plan.selector ?? plan.index}`);
       if (await locator.getAttribute('type') === 'file' && !plan.value) throw new Error('File input requires an explicit interaction with a fixture path');
       await locator.scrollIntoViewIfNeeded();
       await settle(page);
-      await locator.evaluate((element,attribute) => element.setAttribute(attribute,''),marker);
+      await locator.evaluate((element,attribute) => element.setAttribute(attribute,''),activeMarker);
       await page.evaluate(startObservation,{selector,options,expectedChanges:[...overrides.expectedChanges ?? [],...plan.expectedChanges ?? []],reportBinding:'__webUiCheckReport'});
     };
     await prepare();

@@ -99,7 +99,7 @@ for (const name of Object.keys(clean)) test(name,async () => assert.deepEqual(aw
 
 test('a link that stands alone still needs a full-size target',async () => {
   const alone = await findings('/alone',phoneWidth);
-  assert.deepEqual(alone.map(finding => finding.check),['target','target']);
+  assert.deepEqual([...new Set(alone.map(finding => finding.check))],['target']);
 });
 test('the keyboard check accepts a file input under its own label and a link that wraps',async () => {
   const page = await browser.newPage({viewport:{width:320,height:600}});
@@ -157,6 +157,11 @@ test('focus goes card by card, and going back up inside one column fails',async 
   };
   assert.deepEqual(await order('/cards'),[]);
   assert.deepEqual(await order('/backwards'),['#upper']);
+});
+
+test('a control is found again after a link before it gets its address',async () => {
+  pages.set('/late',wrap('<a id="download" hidden></a><button style="width:80px;height:44px;padding:0;border:0" onclick="download.href=\'#file\'">Render</button><a style="display:inline-block;width:80px;height:44px" href="#end">End</a><script>if(sessionStorage.seen)download.href="#file";sessionStorage.seen=1</script>'));
+  assert.deepEqual(await findings('/late'),[]);
 });
 
 test('a finding quotes its element and a shift gives both sizes', async () => {

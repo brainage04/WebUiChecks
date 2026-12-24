@@ -340,9 +340,13 @@ export function startObservation({selector, options, reportBinding, expectedChan
   const sourceURL = location.href;
   const width = document.documentElement.clientWidth;
   let widthChanged = false;
+  const watch = () => {
+    if (!active) return;
+    sample();
+    requestAnimationFrame(watch);
+  };
   const sample = () => {
     if (location.href !== sourceURL) { active = false; return; }
-    if (!innerWidth) { if (active) requestAnimationFrame(sample); return; }
     const currentWidth = document.documentElement.clientWidth;
     if (!widthChanged && Math.abs(currentWidth - width) > options.tolerance) {
       report({check:'shift', selector:'html', message:`Page width changed from ${width}px to ${currentWidth}px`});
@@ -375,8 +379,7 @@ export function startObservation({selector, options, reportBinding, expectedChan
         report({check:'error',selector, message:`Error appears ${distance.toFixed(1)}px from its control outside the viewport`}); reportedErrors.set(error, state);
       }
     }
-    if (active) requestAnimationFrame(sample);
   };
-  requestAnimationFrame(sample);
+  requestAnimationFrame(watch);
   window.__uiCheckObservation = {async stop() { active = false; sample(); await Promise.all(pending); return findings; }};
 }
