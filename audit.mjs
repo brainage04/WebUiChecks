@@ -135,8 +135,8 @@ export function inspectPage(options) {
     const occupied = [];
     rows.forEach((row, rowIndex) => {
       const cells = [...row.querySelectorAll('th,td,[role="cell"],[role="columnheader"],[role="rowheader"]')].filter(cell => cell.closest(rowSelector) === row && cell.closest(tableSelector) === table);
-      const lead = cells.find(visible);
-      const isInLine = cell => rect(cell).top < rect(lead).bottom && rect(cell).bottom > rect(lead).top;
+      const shown = cells.filter(visible);
+      const isInLine = cell => shown.length === 1 || shown.some(other => other !== cell && rect(cell).top < rect(other).bottom && rect(cell).bottom > rect(other).top);
       let column = 0;
       for (const cell of cells) {
         const columnSpan = Math.max(1, cell.colSpan || Number(cell.getAttribute('aria-colspan')) || 1);
