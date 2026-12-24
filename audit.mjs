@@ -310,9 +310,10 @@ export function startObservation({selector, options, reportBinding, expectedChan
   const expected = element => expectedChanges.some(selector => element.matches(selector));
   const box = element => { const r = element.getBoundingClientRect(); return [r.x + scrollX,r.y + scrollY,r.width,r.height]; };
   // Scrolling moves a pinned element through the document while it stays put in the window.
+  const pinnedBy = new Map([[null,false]]);
   const pinned = element => {
-    for (let current = element; current; current = current.parentElement) if (['sticky','fixed'].includes(getComputedStyle(current).position)) return true;
-    return false;
+    if (!pinnedBy.has(element)) pinnedBy.set(element,['sticky','fixed'].includes(getComputedStyle(element).position) || pinned(element.parentElement));
+    return pinnedBy.get(element);
   };
   const path = element => {
     if (element.id) return {id: element.id};
@@ -355,18 +356,17 @@ export function startObservation({selector, options, reportBinding, expectedChan
     for (const [element, before] of baseline) {
       if (shifted.has(element)) continue;
       const current = element.isConnected ? element : before.path.id ? document.getElementById(before.path.id) : document.querySelector(before.path.selector);
-      if (current && (ignored(current) || expected(current))) continue;
       const bounds = current?.getBoundingClientRect();
       const stays = before.scroll && bounds && Math.abs(bounds.x + before.scroll[0] - before.bounds[0]) <= options.tolerance && Math.abs(bounds.y + before.scroll[1] - before.bounds[1]) <= options.tolerance;
       const moved = bounds && (!stays && (Math.abs(bounds.x + scrollX - before.bounds[0]) > options.tolerance || Math.abs(bounds.y + scrollY - before.bounds[1]) > options.tolerance) || Math.abs(bounds.width - before.bounds[2]) > options.tolerance || Math.abs(bounds.height - before.bounds[3]) > options.tolerance);
+      if (current && !moved && visible(current)) continue;
+      if (current && (ignored(current) || expected(current))) continue;
       if (moved && visible(current) && opens(current,before.bounds,bounds)) continue;
       if (current !== control && details?.contains(current) && !visible(current)) continue;
-      if (!current || !visible(current) || moved) {
-        const size = values => `${Math.round(values[2])}x${Math.round(values[3])}px`;
-        const now = current && visible(current) ? box(current) : undefined;
-        const change = now ? `moved ${Math.round(now[0]-before.bounds[0])}px across and ${Math.round(now[1]-before.bounds[1])}px down, ${size(before.bounds)} to ${size(now)}` : 'no longer visible';
-        report({check:'shift', selector: element.id ? `#${element.id}` : element.tagName.toLowerCase(), message:`Layout changes while interacting with ${interactionSelector}: ${change}`}); shifted.add(element);
-      }
+      const size = values => `${Math.round(values[2])}x${Math.round(values[3])}px`;
+      const now = current && visible(current) ? box(current) : undefined;
+      const change = now ? `moved ${Math.round(now[0]-before.bounds[0])}px across and ${Math.round(now[1]-before.bounds[1])}px down, ${size(before.bounds)} to ${size(now)}` : 'no longer visible';
+      report({check:'shift', selector: element.id ? `#${element.id}` : element.tagName.toLowerCase(), message:`Layout changes while interacting with ${interactionSelector}: ${change}`}); shifted.add(element);
     }
     const sourceControl = control.isConnected ? control : control.id ? document.getElementById(control.id) : document.querySelector(selector);
     const source = (sourceControl ?? control).getBoundingClientRect();
