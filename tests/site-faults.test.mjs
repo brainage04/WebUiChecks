@@ -59,10 +59,10 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
 
-async function findings(route,width = 640) {
+async function findings(route,width = 640,routes) {
   const touch = width === phoneWidth;
   const context = await browser.newContext({viewport:{width,height:600},isMobile:touch,hasTouch:touch});
-  try { return (await auditRoute(await context.newPage(),{baseURL,route,touch,ux:true,observationMs:100,repetitions:1})).findings; }
+  try { return (await auditRoute(await context.newPage(),{baseURL,route,routes,touch,ux:true,observationMs:100,repetitions:1})).findings; }
   finally { await context.close(); }
 }
 
@@ -85,6 +85,24 @@ test('the keyboard check accepts a file input under its own label and a link tha
     assert.deepEqual(result.findings,[]);
     assert.equal(result.keyboard.stops.length,3);
   } finally { await page.close(); }
+});
+
+test('a link to another site is pressed without loading that site',async () => {
+  let visits = 0;
+  const other = createServer((request,response) => { visits++; response.setHeader('content-type','text/html'); response.end(wrap('<p id="theirs" style="width:40px;overflow:hidden;white-space:nowrap">Their clipped text</p>')); });
+  await new Promise(resolve => other.listen(0,'127.0.0.1',resolve));
+  try {
+    const size = 'style="display:inline-block;width:80px;height:44px"';
+    pages.set('/leaves',wrap(`<a id="same" ${size} href="http://127.0.0.1:${other.address().port}/">Same</a> <a id="tab" ${size} target="_blank" href="http://127.0.0.1:${other.address().port}/">Tab</a>`));
+    assert.deepEqual(await findings('/leaves'),[]);
+    assert.equal(visits,0);
+  } finally { await new Promise(resolve => other.close(resolve)); }
+});
+test('a page with its own test is not checked again through a link',async () => {
+  const [bad] = faults['an empty line that keeps its height'].routes;
+  pages.set('/links',wrap(`<a style="display:inline-block;width:80px;height:44px" href="${bad}">Page</a>`));
+  assert.deepEqual(await findings('/links',640,['/links',bad]),[]);
+  assert.ok((await findings('/links',640,['/links'])).some(finding => finding.check === 'blank-space'),'A page without its own test is still checked');
 });
 
 test('a finding quotes its element and a shift gives both sizes', async () => {

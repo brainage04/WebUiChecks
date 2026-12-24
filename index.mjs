@@ -85,7 +85,14 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   if (!Number.isInteger(options.repetitions) || options.repetitions < 1) throw new Error('repetitions must be a positive integer');
   if (!(options.maximumColumnWaste >= 0 && options.maximumColumnWaste < 1)) throw new Error('maximumColumnWaste must be in [0, 1)');
   const {findings,resets,excluded} = result;
-  if (!observations.has(page)) await page.exposeFunction('__webUiCheckReport',finding => observations.get(page)?.push(finding));
+  if (!observations.has(page)) {
+    // Another site is not under test: an empty answer to a link that leads there keeps the page where it is.
+    await page.context().route(url => /^https?:$/.test(url.protocol) && url.origin !== new URL(baseURL).origin,route => {
+      const request = route.request();
+      return request.isNavigationRequest() && !request.frame().parentFrame() ? route.fulfill({status:204}) : route.fallback();
+    });
+    await page.exposeFunction('__webUiCheckReport',finding => observations.get(page)?.push(finding));
+  }
   observations.set(page,findings);
   const load = async (path = route) => {
     await page.goto(new URL(path,baseURL).href);
@@ -190,9 +197,13 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
       else throw new Error(`Unknown interaction action: ${plan.action}`);
       await page.waitForTimeout(options.observationMs);
       if (page.url() !== new URL(route,baseURL).href || !await page.locator(selector).count()) {
+        await page.waitForLoadState();
         await page.evaluate(() => window.__uiCheckObservation?.stop());
-        await inspect();
+        const {pathname} = new URL(page.url());
+        const ownTest = pathname !== new URL(route,baseURL).pathname && overrides.routes?.includes(pathname);
+        if (!ownTest) await inspect();
         resets.push({control:plan.selector ?? plan.index,repetition,reason:'Navigation or replaced control starts the next repetition from its route'});
+        if (ownTest) break;
         if (repetition + 1 < options.repetitions) await prepare();
         continue;
       }
