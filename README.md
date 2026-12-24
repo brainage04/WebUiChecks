@@ -4,7 +4,7 @@ A framework-agnostic Playwright kit for local or CI dev servers. It writes local
 
 ## Install
 
-Install `@playwright/test` and this private Git dependency in your app's development dependencies:
+Install `@playwright/test` and this Git dependency in your app's development dependencies:
 
 ```sh
 npm install --save-dev @playwright/test git+https://github.com/brainage04/WebUiChecks.git
@@ -30,6 +30,24 @@ CHROMIUM_PATH="$(command -v chromium)" npx playwright test tests/ui.spec.mjs --w
 ```
 
 Run the same command in CI after starting the test server. Preserve `test-results/ui-checks` as a private job artifact. This repo's fixture CI demonstrates a system Chromium installation. Playwright's browser download is unnecessary when `executablePath` names a compatible Chromium.
+
+## Static sites
+
+A site that builds to `dist` and has a `preview` script needs two files. `playwright.config.ts` serves the built site:
+
+```ts
+export { default } from '@brainage04/web-ui-checks/static-site';
+```
+
+`tests/site.ui.ts` registers every check, with `ux: true`, on every built page. Pages that only redirect are left out:
+
+```ts
+import { checkStaticSite } from '@brainage04/web-ui-checks/static-site';
+
+checkStaticSite();
+```
+
+Build the site, then run `CHROMIUM_PATH="$(command -v chromium)" npx playwright test`. `checkStaticSite` takes `interactions`, `setup` and `directory` (default `dist`). `builtRoutes(directory)` returns the same list of pages for a config of your own.
 
 ## Checks
 
@@ -107,7 +125,7 @@ interactions: {
 contextOptions: {storageState: 'tests/auth.json'},
 ```
 
-Custom scenarios must use real page controls. `setup: async (page, route) => { ... }` runs after each route load and before discovery, for opening a dialog or preparing a form. Add scenarios for controls revealed by dialogs and menus, server validation, successful submissions, and business-specific states. Generic fill data does not guarantee each app's validation or submit branch executes. Color and file inputs require a suitable custom/upload interaction. Increase `observationMs` to cover the app's longest loading state.
+A control that opens a modal dialog is pressed again after Escape closes the dialog. Custom scenarios must use real page controls. `setup: async (page, route) => { ... }` runs after each route load and before discovery, for opening a dialog or preparing a form. Add scenarios for controls revealed by dialogs and menus, server validation, successful submissions, and business-specific states. Generic fill data does not guarantee each app's validation or submit branch executes. Color and file inputs require a suitable custom/upload interaction. Increase `observationMs` to cover the app's longest loading state.
 
 Mark repeated components with `data-ui-component="card"`. The same name establishes the spacing group. `errorSelector` must include the app's errors when it does not use alert/invalid semantics or `.error`. A newly visible error or changed error text is checked. A distant error is accepted when fully visible, as required by the proximity-or-viewport contract. Numeric columns default to right alignment, including their headers. A cell's `data-ui-align` declares an intentional column alignment. Wasted-width and orphan-word rules are heuristics. Configure thresholds to the app's design contract rather than silently accepting findings.
 

@@ -10,6 +10,7 @@ export {auditUx};
 export {auditPointer} from './ux.mjs';
 export {network3G, sessionWindowShift} from './load.mjs';
 export {keyboardDefaults} from './keyboard.mjs';
+export {builtRoutes} from './routes.mjs';
 export {findSettingsControls,expectNoSettingsControls} from './settings-placement.mjs';
 
 export function pairSheet(candidates) {
@@ -147,6 +148,8 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
     };
     await prepare();
     for (let repetition = 0; repetition < options.repetitions; repetition++) {
+      // An open modal makes every control outside it unreachable, the one that opened it included.
+      if (repetition && await locator.evaluate(control => document.querySelector('dialog:modal')?.contains(control) === false)) await page.keyboard.press('Escape');
       if (plan.action === 'fill') await locator.fill(plan.value ?? (repetition % 2 ? '' : 'UI check'));
       else if (plan.action === 'select') {
         const values = await locator.locator('option:not([disabled])').evaluateAll(elements => elements.map(element => element.value));
