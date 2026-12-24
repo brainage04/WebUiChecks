@@ -72,19 +72,6 @@ async function showAll(page) {
   });
 }
 
-async function scrollTo(locator) {
-  await locator.scrollIntoViewIfNeeded();
-  await locator.evaluate(async () => {
-    const frame = () => new Promise(requestAnimationFrame);
-    let last;
-    do {
-      last = scrollY;
-      await frame();
-      await frame();
-    } while (last !== scrollY);
-  });
-}
-
 async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered, touch, ...overrides}, result) {
   const options = {...Object.fromEntries(Object.entries(defaults).map(([key,value]) => [key,overrides[key] ?? value])),touch:!!touch};
   for (const key of ['tolerance','errorDistance','minimumIconGap','minimumWasteWidth','tableInset','observationMs','touchTargetMinimum']) {
@@ -175,7 +162,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
       await load();
       if (await locator.count() !== 1) throw new Error(`Interaction must match exactly one control: ${plan.selector ?? plan.index}`);
       if (await locator.getAttribute('type') === 'file' && !plan.value) throw new Error('File input requires an explicit interaction with a fixture path');
-      await scrollTo(locator);
+      await locator.scrollIntoViewIfNeeded();
       await locator.evaluate((element,attribute) => element.setAttribute(attribute,''),marker);
       await page.evaluate(startObservation,{selector,options,expectedChanges:plan.expectedChanges ?? [],reportBinding:'__webUiCheckReport'});
     };

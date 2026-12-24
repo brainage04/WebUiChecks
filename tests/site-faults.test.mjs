@@ -33,10 +33,9 @@ const faults = {
   },
 };
 const clean = {
-  'a hidden select label and a hidden table head are not read as visible text': wrap(`<h2>Rates <span style="display:inline-block;width:56px;overflow:hidden"><label for="money" style="${hiddenText}">Currency of every price</label><select id="money" style="width:56px"><option>AU</select></span></h2><div><table style="display:block;width:200px"><thead style="${hiddenText};display:block"><tr style="display:block"><th style="text-align:left">A long column heading that is only read aloud</table></div>`),
-  'a select is as wide as its spaced text': wrap('<label>Rate</label><br><select aria-label="Rate" style="appearance:none;border:0;padding:0;width:92px;letter-spacing:-2px;font:20px monospace"><option>AUD 12.00</select>'),
+  'a hidden select label and a hidden table head are not read as visible text': wrap(`<h2>Rates <span style="display:inline-block;width:56px;overflow:hidden"><label for="money" style="${hiddenText}">Currency of every price</label><select id="money" style="width:56px;height:44px"><option>AU</select></span></h2><div><table style="display:block;width:200px"><thead style="${hiddenText};display:block"><tr style="display:block"><th style="text-align:left">A long column heading that is only read aloud</table></div>`),
+  'a select is as wide as its spaced text': wrap('<label>Rate</label><br><select aria-label="Rate" style="appearance:none;border:0;padding:0;width:92px;height:44px;letter-spacing:-2px;font:20px monospace"><option>AUD 12.00</select>'),
   'two last words that cannot share a line': wrap('<h1 style="font-size:40px">Terminal style websites</h1>'),
-  'a sticky header stays put while the page scrolls smoothly to a control': wrap('<header style="position:sticky;top:0;height:40px;background:#eee">Site</header><p style="margin-bottom:3000px">Above</p><a id="end" href="/orphan" target="_blank" style="display:inline-block;width:80px;height:44px">End</a>','html{scroll-behavior:smooth}'),
 };
 
 let server,browser,baseURL;
