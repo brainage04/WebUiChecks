@@ -75,8 +75,8 @@ async function showAll(page) {
 async function settle(page, {skip = false} = {}) {
   await page.evaluate(async skip => {
     // What just scrolled into view starts its animation within two frames.
-    // A page behind another tab gets no frames.
-    const longestFrameMs = 100;
+    // A page behind another tab gets no frames, and a busy runner takes hundreds of milliseconds for one.
+    const longestFrameMs = 1000;
     for (let frame = 0; frame < 2; frame++) await new Promise(resolve => { requestAnimationFrame(resolve); setTimeout(resolve,longestFrameMs); });
     await Promise.all(document.getAnimations()
       .filter(animation => animation.playState === 'running' && animation.timeline === document.timeline && Number.isFinite(animation.effect.getComputedTiming().endTime))
