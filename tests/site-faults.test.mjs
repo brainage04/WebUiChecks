@@ -45,7 +45,7 @@ const faults = {
     check:'spacing',selector:'article.wide',bad:wrap(centred('20px 16px','40px 16px 0')),good:wrap(centred('20px 16px','20px 16px')),
   },
 };
-const disclosure = after => `<p id="above">Above</p><details id="more"><summary style="height:44px">More</summary><p>Inside</p></details><p id="below">Below</p>${after}`;
+const disclosure = after => `<p id="above">Above</p><details id="more"><summary style="line-height:44px">More</summary><p>Inside</p></details><p id="below">Below</p>${after}`;
 const facts = '<p style="width:180px">26.3 | fabric, neoforge | server-and-client | <span>unreleased</span></p>';
 const clean = {
   'opening a disclosure moves what follows it': wrap(disclosure('')),
@@ -138,7 +138,7 @@ test('white text on a white page still fails beside a picture',async () => {
   assert.ok((await findings('/pale')).some(finding => finding.check === 'contrast'));
 });
 test('a message that changes by itself is not blamed on a control',async () => {
-  pages.set('/message',wrap('<button style="width:80px;height:44px;padding:0;border:0">Go</button><p id="note">Loading</p><script>setTimeout(()=>note.hidden=true,60)</script>'));
+  pages.set('/message',wrap('<button style="width:80px;height:44px;padding:0;border:0">Go</button><p id="note">Loading</p><script>setInterval(()=>note.hidden=!note.hidden,40)</script>'));
   assert.ok((await findings('/message')).some(finding => finding.check === 'shift' && finding.selector === '#note'));
   assert.deepEqual(await findings('/message',640,undefined,['#note']),[]);
 });
