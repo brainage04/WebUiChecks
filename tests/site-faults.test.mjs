@@ -85,10 +85,10 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
 
-async function findings(route,width = 640,routes,expectedChanges) {
+async function findings(route,width = 640,routes,expectedChanges,repetitions = 1) {
   const touch = width === phoneWidth;
   const context = await browser.newContext({viewport:{width,height:600},isMobile:touch,hasTouch:touch});
-  try { return (await auditRoute(await context.newPage(),{baseURL,route,routes,expectedChanges,touch,ux:true,observationMs:100,repetitions:1})).findings; }
+  try { return (await auditRoute(await context.newPage(),{baseURL,route,routes,expectedChanges,touch,ux:true,observationMs:100,repetitions})).findings; }
   finally { await context.close(); }
 }
 
@@ -149,6 +149,28 @@ test('a disclosure that moves what stands above it still fails',async () => {
 test('white text on a white page still fails beside a picture',async () => {
   pages.set('/pale',wrap('<div style="position:relative;height:200px"><canvas style="position:absolute;left:0;top:80px;width:50px;height:50px"></canvas><p style="color:#eee">Pale words</p></div>'));
   assert.ok((await findings('/pale')).some(finding => finding.check === 'contrast'));
+});
+test('a panel over a picture and a picture nobody sees do not hide pale text',async () => {
+  const picture = style => `<canvas style="position:absolute;inset:0;width:100%;height:100%;${style}"></canvas>`;
+  pages.set('/panel',wrap(`<div style="position:relative;isolation:isolate;height:200px">${picture('z-index:-1')}<div style="background:#fff"><p style="color:#eee">Pale words</p></div></div>`));
+  pages.set('/unseen',wrap(`<div style="position:relative;height:200px">${picture('visibility:hidden')}<p style="color:#eee">Pale words</p></div>`));
+  for (const route of ['/panel','/unseen']) assert.ok((await findings(route)).some(finding => finding.check === 'contrast'),route);
+});
+test('a link below a paragraph is not in its sentence',async () => {
+  pages.set('/below',wrap('<article><p>Updated <time>today</time></p><a href="#read">Read</a></article>'));
+  assert.deepEqual([...new Set((await findings('/below',phoneWidth)).map(finding => finding.check))],['target']);
+});
+test('a line only a screen reader gets does not hide a single last word',async () => {
+  pages.set('/spoken',wrap(`<p style="width:36ch">Three short words that then end alone.<span style="${hiddenText}"> Opens in a new tab</span></p>`));
+  assert.ok((await findings('/spoken')).some(finding => finding.message === 'Last line contains a single orphan word'));
+});
+test('closing an open disclosure hides what is in it',async () => {
+  pages.set('/closes',wrap(disclosure('').replace('<details','<details open')));
+  assert.deepEqual(await findings('/closes'),[]);
+});
+test('a page is inspected again when only a field has changed',async () => {
+  pages.set('/field',wrap('<input id="name" aria-label="Name" placeholder=" " style="height:44px"><p id="hint">Your full name, please</p>','#name:focus:placeholder-shown + #hint{width:40px;overflow:hidden;white-space:nowrap}'));
+  assert.ok((await findings('/field',640,undefined,['#hint'],2)).some(finding => finding.check === 'text' && finding.selector === '#hint'));
 });
 test('a message that changes by itself is not blamed on a control',async () => {
   pages.set('/message',wrap(`<button style="width:80px;height:44px;padding:0;border:0">Go</button><p id="note">Loading</p><script>setInterval(()=>note.style.paddingBottom=note.style.paddingBottom?'':'20px',40)</script>`));
