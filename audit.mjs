@@ -192,7 +192,9 @@ export function inspectPage(options) {
       if (expected && cells.some(cell => alignment(cell) !== expected)) add('alignment', cells[0], `Column must align ${expected}`);
       const contents = cells.map(cell => {
         const boxes = textRects(cell, table);
-        const left = boxes.length ? Math.min(...boxes.map(box => box.left)) : 0;
+        // A list starts at its marker, which stands left of its text.
+        const lists = [...cell.querySelectorAll('ul,ol')].filter(visible).map(rect);
+        const left = boxes.length ? Math.min(...[...boxes,...lists].map(box => box.left)) : 0;
         const right = boxes.length ? Math.max(...boxes.map(box => box.right)) : 0;
         return {cell, boxes, left, right, used: right - left};
       }).filter(content => content.boxes.length);

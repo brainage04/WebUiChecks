@@ -49,6 +49,7 @@ const disclosure = after => `<p id="above">Above</p><details id="more"><summary 
 const facts = '<p style="width:180px">26.3 | fabric, neoforge | server-and-client | <span>unreleased</span></p>';
 const clean = {
   'opening a disclosure moves what follows it': wrap(disclosure('')),
+  'a list in a table cell starts at its marker': wrap('<table style="text-align:left;border-spacing:0"><tr><th style="padding:8px">Needed for</th></tr><tr><td style="padding:8px"><ul style="margin:0;padding-left:24px"><li>Cookies</li></ul></td></tr></table>'),
   'separators between facts are not words': wrap(facts),
   'text laid over a picture': wrap('<div style="position:relative;isolation:isolate;height:200px"><div style="position:absolute;inset:0;z-index:-1"><canvas style="width:100%;height:100%"></canvas></div><p style="color:#fff">Words on a picture</p></div>'),
   'a link to a text file': wrap('<a style="display:inline-block;width:80px;height:44px" href="/licence.txt">Licence</a>'),
