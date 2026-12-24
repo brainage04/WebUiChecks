@@ -53,6 +53,7 @@ const clean = {
   'separators between facts are not words': wrap(facts),
   'a separator takes room between the last two words': wrap('<p style="width:23ch">26.3 | fabric | server-side | unreleased</p>'),
   'text laid over a picture': wrap('<div style="position:relative;isolation:isolate;height:200px"><div style="position:absolute;inset:0;z-index:-1"><canvas style="width:100%;height:100%"></canvas></div><p style="color:#fff">Words on a picture</p></div>'),
+  'text over a moving picture that the checks leave alone': wrap('<div style="position:relative;isolation:isolate;height:200px"><canvas data-ui-check-ignore style="position:absolute;inset:0;z-index:-1;width:100%;height:100%"></canvas><p style="color:#fff">Words on a picture</p></div>'),
   'a link to a text file': wrap('<a style="display:inline-block;width:80px;height:44px" href="/licence.txt">Licence</a>'),
   'a card beside one that has not faded in yet': wrap('<div class="cards" style="grid-auto-rows:1fr;align-items:stretch"><div class="card"><p>Allowed</p></div><div class="card" style="opacity:0"><p>Not allowed, with the reasons why, on many lines</p></div></div>',card),
   'a list whose items stand side by side': wrap(`<ul style="display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0">${boxes}Duels</li>${boxes}Races</li>${boxes}Arena</li></ul>`),
