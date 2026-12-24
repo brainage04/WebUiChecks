@@ -13,6 +13,8 @@ const reveal = '<script>const seen=new IntersectionObserver(entries=>entries.for
 const fades = '.card{opacity:0;translate:0 20px;transition:opacity 200ms ease-out,translate 200ms ease-out}.card.in{opacity:1;translate:0 0}';
 const hiddenText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
 const centred = (...paddings) => `<div style="display:grid;gap:16px">${['One','Two'].map((name,index) => `<article class="wide" style="display:grid;height:160px;border:1px solid #777"><div style="display:flex;flex-direction:column;justify-content:center;padding:${paddings[index]}"><h2>${name}</h2><p>${'Words in a line. '.repeat(index*8+1)}</p></div></article>`).join('')}</div>`;
+const showcase = (height,pill) => `<article class="show" style="border:1px solid #777"><div style="height:${height}px;background:#cde"></div><div style="padding:16px"><h3 style="display:inline-block">Duels</h3>${pill ? ' <span>New</span>' : ''}<p>Play</p></div></article>`;
+const boxes = '<li style="border:1px solid #777;padding:8px">';
 
 const faults = {
   'cards that fade in further down are measured': {
@@ -43,8 +45,6 @@ const faults = {
     check:'spacing',selector:'article.wide',bad:wrap(centred('20px 16px','40px 16px 0')),good:wrap(centred('20px 16px','20px 16px')),
   },
 };
-const showcase = (height,pill) => `<article class="show" style="border:1px solid #777"><div style="height:${height}px;background:#cde"></div><div style="padding:16px"><h3 style="display:inline-block">Duels</h3>${pill ? ' <span>New</span>' : ''}<p>Play</p></div></article>`;
-const boxes = '<li style="border:1px solid #777;padding:8px">';
 const clean = {
   'a list whose items stand side by side': wrap(`<ul style="display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0">${boxes}Duels</li>${boxes}Races</li>${boxes}Arena</li></ul>`),
   'a table stacked for a phone': wrap('<table style="display:block"><tbody style="display:block">'+['Sodium','Lithium and more words'].map(name => `<tr style="display:block"><th scope="row" style="display:block;text-align:left">${name}</th><td style="display:block">Yes</td></tr>`).join('')+'</tbody></table>'),
