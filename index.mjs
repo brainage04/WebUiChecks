@@ -54,6 +54,37 @@ export async function auditRoute(page, config) {
   }
 }
 
+// A page may show content only once it scrolls into view, and that content is invisible to the checks until then.
+async function showAll(page) {
+  await page.evaluate(async () => {
+    const frame = () => new Promise(requestAnimationFrame);
+    const start = scrollY, step = innerHeight/2;
+    for (let top = step; top < document.documentElement.scrollHeight; top += step) {
+      scrollTo({top,behavior:'instant'});
+      await frame();
+      await frame();
+    }
+    scrollTo({top:start,behavior:'instant'});
+    await frame();
+    await Promise.all(document.getAnimations()
+      .filter(animation => animation.playState === 'running' && animation.timeline === document.timeline && Number.isFinite(animation.effect.getComputedTiming().endTime))
+      .map(animation => animation.finished.catch(() => undefined)));
+  });
+}
+
+async function scrollTo(locator) {
+  await locator.scrollIntoViewIfNeeded();
+  await locator.evaluate(async () => {
+    const frame = () => new Promise(requestAnimationFrame);
+    let last;
+    do {
+      last = scrollY;
+      await frame();
+      await frame();
+    } while (last !== scrollY);
+  });
+}
+
 async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered, touch, ...overrides}, result) {
   const options = {...Object.fromEntries(Object.entries(defaults).map(([key,value]) => [key,overrides[key] ?? value])),touch:!!touch};
   for (const key of ['tolerance','errorDistance','minimumIconGap','minimumWasteWidth','tableInset','observationMs','touchTargetMinimum']) {
@@ -73,10 +104,12 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   const first = overrides.routes?.[0];
   if (overrides.ux && first && first !== route) {
     await load(first);
+    await showAll(page);
     const {width,roles,categories,legends} = await auditUx(page,options);
     shared = {width,roles,categories,legends,geometry:{}};
   }
   await load();
+  await showAll(page);
   const source = page.url();
   for (const plan of interactions ?? []) {
     if (await page.locator(plan.selector).count() !== 1) throw new Error(`Interaction must match exactly one control: ${plan.selector}`);
@@ -142,7 +175,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
       await load();
       if (await locator.count() !== 1) throw new Error(`Interaction must match exactly one control: ${plan.selector ?? plan.index}`);
       if (await locator.getAttribute('type') === 'file' && !plan.value) throw new Error('File input requires an explicit interaction with a fixture path');
-      await locator.scrollIntoViewIfNeeded();
+      await scrollTo(locator);
       await locator.evaluate((element,attribute) => element.setAttribute(attribute,''),marker);
       await page.evaluate(startObservation,{selector,options,expectedChanges:plan.expectedChanges ?? [],reportBinding:'__webUiCheckReport'});
     };

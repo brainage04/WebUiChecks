@@ -15,11 +15,21 @@ export const defaults = Object.freeze({
 // This function is serialized by Playwright and runs without Node dependencies.
 export function inspectPage(options) {
   const findings = [];
-  const add = (check, element, message) => findings.push({check, selector: label(element), message});
+  const excerptLength = 60;
+  const add = (check, element, message) => {
+    const text = (element.innerText ?? '').trim().replace(/\s+/g,' ').slice(0,excerptLength);
+    findings.push({check, selector: label(element), message, ...(text && {text})});
+  };
   const label = element => element.id ? `#${element.id}` : `${element.tagName.toLowerCase()}${element.className && typeof element.className === 'string' ? `.${element.className.trim().split(/\s+/).join('.')}` : ''}`;
   const visible = element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden';
   const ignored = element => element.closest('[data-ui-check-ignore]');
   const rect = element => element.getBoundingClientRect();
+  const readAloudOnly = element => {
+    for (let current = element; current && current !== document.body; current = current.parentElement) {
+      if (current.offsetWidth <= options.visuallyHiddenSize && current.offsetHeight <= options.visuallyHiddenSize && getComputedStyle(current).overflow !== 'visible') return true;
+    }
+    return false;
+  };
   const clientBox = element => {
     const bounds = rect(element);
     const scaleX = element.offsetWidth ? bounds.width / element.offsetWidth : 1;
@@ -33,7 +43,7 @@ export function inspectPage(options) {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      if (!node.textContent.trim() || node.parentElement.closest('svg,[data-ui-icon]') || ignored(node.parentElement) || !visible(node.parentElement)) continue;
+      if (!node.textContent.trim() || node.parentElement.closest('svg,[data-ui-icon]') || ignored(node.parentElement) || !visible(node.parentElement) || readAloudOnly(node.parentElement)) continue;
       if (table && node.parentElement.closest('table,[role="table"]') !== table) continue;
       const range = document.createRange();
       if (!forIcon) {
@@ -105,7 +115,12 @@ export function inspectPage(options) {
             return [...range.getClientRects()].filter(box => box.width && box.height);
           });
           const lastTop = Math.max(...boxes.map(box => box.top));
-          if (wordBoxes[1].some(box => Math.abs(box.top - lastTop) <= options.tolerance) && wordBoxes[0].length && wordBoxes[0].every(box => box.top < lastTop - options.tolerance)) add('text', element, 'Last line contains a single orphan word');
+          const pen = document.createElement('canvas').getContext('2d');
+          pen.font = style.font;
+          pen.letterSpacing = style.letterSpacing;
+          const together = wordBoxes.flat().reduce((sum,box) => sum + box.width,pen.measureText(' ').width);
+          const room = element.clientWidth ? element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) : Infinity;
+          if (together <= room && wordBoxes[1].some(box => Math.abs(box.top - lastTop) <= options.tolerance) && wordBoxes[0].length && wordBoxes[0].every(box => box.top < lastTop - options.tolerance)) add('text', element, 'Last line contains a single orphan word');
         }
       }
     }
@@ -202,7 +217,8 @@ export function inspectPage(options) {
     const heading = component.querySelector('h1,h2,h3,h4,legend');
     const spacing = ['paddingTop','paddingRight','paddingBottom','paddingLeft'].map(property => parseFloat(style[property]));
     if (heading) {
-      spacing.push(rect(heading).top - rect(component).top, rect(heading).left - rect(component).left);
+      const centred = heading.closest('[data-ui-center="block"]');
+      spacing.push(centred && component.contains(centred) ? 0 : rect(heading).top - rect(component).top, rect(heading).left - rect(component).left);
       let following = heading;
       let content;
       while (following && following !== component && !content) {
@@ -309,7 +325,10 @@ export function startObservation({selector, options, reportBinding, expectedChan
       const bounds = current?.getBoundingClientRect();
       const moved = bounds && (Math.abs(bounds.x + scrollX - before.bounds[0]) > options.tolerance || Math.abs(bounds.y + scrollY - before.bounds[1]) > options.tolerance || Math.abs(bounds.width - before.bounds[2]) > options.tolerance || Math.abs(bounds.height - before.bounds[3]) > options.tolerance);
       if (!current || !visible(current) || moved) {
-        report({check:'shift', selector: element.id ? `#${element.id}` : element.tagName.toLowerCase(), message:`Layout changes while interacting with ${interactionSelector}`}); shifted.add(element);
+        const size = values => `${Math.round(values[2])}x${Math.round(values[3])}px`;
+        const now = current && visible(current) ? box(current) : undefined;
+        const change = now ? `moved ${Math.round(now[0]-before.bounds[0])}px across and ${Math.round(now[1]-before.bounds[1])}px down, ${size(before.bounds)} to ${size(now)}` : 'no longer visible';
+        report({check:'shift', selector: element.id ? `#${element.id}` : element.tagName.toLowerCase(), message:`Layout changes while interacting with ${interactionSelector}: ${change}`}); shifted.add(element);
       }
     }
     const sourceControl = control.isConnected ? control : control.id ? document.getElementById(control.id) : document.querySelector(selector);
