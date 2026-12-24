@@ -267,8 +267,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
     return boxes.filter(b => b.width && b.height);
   }
   const cardComponent = '.card,[class$="-card"],[class*="-card "],[data-ui-component="card"]';
-  const middle = '[data-ui-center]:not([data-ui-center="block"])';
-  const cardSelector = `${cardComponent},${middle}`;
+  const cardSelector = `${cardComponent},[data-ui-center]`;
   const contentCard = `:is(${cardComponent}):not(.control-card,.stat-card)`;
   const gridCards = new Set(), peers = new Set();
   function cardGrid(el,style) {
@@ -328,7 +327,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
       if (differs(offset,0)) add('card-top',el,`Content starts ${offset}px from the top padding`);
       return;
     }
-    if (el.matches(`.card,.player-copy,${middle}`)) {
+    if (el.matches('.card,.player-copy,[data-ui-center]')) {
       const dx = boxes.map(b => (b.left+b.right-box.left-box.right)/2);
       const dy = (top+bottom-box.top-box.bottom)/2;
       if (dx.some(x => differs(x,0)) || differs(dy,0)) add('card-center',el,`Child centre offsets ${dx.join(', ')}px, group vertical offset ${dy}px`);
@@ -348,13 +347,6 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
       if (/[\p{L}\p{N}]/u.test(data) && !owner.closest('a,button') && getComputedStyle(owner).display === (owner === block ? getComputedStyle(block).display : 'inline') && visible(owner)) return true;
     }
     return false;
-  }
-  function blockCenter(el,style,box) {
-    const boxes = contentBoxes(el);
-    if (!boxes.length) return;
-    const above = Math.min(...boxes.map(b => b.top))-box.top-parseFloat(style.borderTopWidth);
-    const below = box.bottom-parseFloat(style.borderBottomWidth)-Math.max(...boxes.map(b => b.bottom));
-    if (differs(above,below)) add('block-center',el,`Content has ${above}px above and ${below}px below`);
   }
   function blank(el,style,box) {
     if (box.height <= tolerance || box.width <= tolerance || ['absolute','fixed'].includes(style.position) || el.closest('[aria-hidden="true"]')) return;
@@ -505,8 +497,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
     const isComponent = el.matches(componentSelector);
     if (isComponent) component(el,style,box);
     if (isComponent || el.matches('[data-ui-insets],.card,.panel,[class$="-card"],[class*="-card "],[class$="-panel"],[class*="-panel "],[role="group"],[role="toolbar"],.button-group,.field-group')) frame(el,style,box);
-    if (gridCards.has(el) || el.matches(`.card,.player-copy,${middle}`)) card(el,style,box);
-    if (el.matches('[data-ui-center="block"]')) blockCenter(el,style,box);
+    if (gridCards.has(el) || el.matches('.card,.player-copy,[data-ui-center]')) card(el,style,box);
     if (!el.childElementCount && !el.textContent.trim() && el.matches('p,div,span,small,output')) blank(el,style,box);
     if (el.matches('summary,label:has(input:is([type="checkbox"],[type="radio"]))')) target(el,box);
     if (!isComponent && !el.hasAttribute('data-ui-spacing') && el.matches('button[class],[role="button"][class],a[class*="button"]')) axisSpacing(el,style,'padding');

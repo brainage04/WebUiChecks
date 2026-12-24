@@ -12,7 +12,7 @@ const cards = short => `<div class="cards"><div class="card" id="tall" style="he
 const reveal = '<script>const seen=new IntersectionObserver(entries=>entries.forEach(entry=>entry.isIntersecting&&entry.target.classList.add("in")),{threshold:.2});document.querySelectorAll(".card").forEach(item=>seen.observe(item))</script>';
 const fades = '.card{opacity:0;translate:0 20px;transition:opacity 200ms ease-out,translate 200ms ease-out}.card.in{opacity:1;translate:0 0}';
 const hiddenText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
-const centred = padding => `<div style="display:grid;gap:16px">${['One','Two'].map((name,index) => `<article class="wide" style="display:grid;height:160px;border:1px solid #777"><div data-ui-center="block" style="display:flex;flex-direction:column;justify-content:center;padding:${padding}"><h2>${name}</h2><p>${'Words in a line. '.repeat(index*8+1)}</p></div></article>`).join('')}</div>`;
+const centred = (...paddings) => `<div style="display:grid;gap:16px">${['One','Two'].map((name,index) => `<article class="wide" style="display:grid;height:160px;border:1px solid #777"><div style="display:flex;flex-direction:column;justify-content:center;padding:${paddings[index]}"><h2>${name}</h2><p>${'Words in a line. '.repeat(index*8+1)}</p></div></article>`).join('')}</div>`;
 
 const faults = {
   'cards that fade in further down are measured': {
@@ -40,7 +40,7 @@ const faults = {
     good:wrap(`<div style="display:grid;gap:16px">${showcase(100)}${showcase(100)}</div>`),
   },
   'content off the middle of a centred card': {
-    check:'block-center',selector:'div',bad:wrap(centred('40px 16px 0')),good:wrap(centred('0 16px')),
+    check:'spacing',selector:'article.wide',bad:wrap(centred('20px 16px','40px 16px 0')),good:wrap(centred('20px 16px','20px 16px')),
   },
 };
 const showcase = (height,pill) => `<article class="show" style="border:1px solid #777"><div style="height:${height}px;background:#cde"></div><div style="padding:16px"><h3 style="display:inline-block">Duels</h3>${pill ? ' <span>New</span>' : ''}<p>Play</p></div></article>`;

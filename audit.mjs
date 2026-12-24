@@ -221,11 +221,15 @@ export function inspectPage(options) {
     const heading = component.querySelector('h1,h2,h3,h4,legend');
     const spacing = ['paddingTop','paddingRight','paddingBottom','paddingLeft'].map(property => parseFloat(style[property]));
     if (heading) {
-      const centred = heading.closest('[data-ui-center="block"]');
       // The title's place counts from the box that pads it: a picture above that box may have any height.
       let frame = heading.parentElement;
       while (frame !== component && !parseFloat(getComputedStyle(frame).paddingTop)) frame = frame.parentElement;
-      spacing.push(centred && component.contains(centred) ? 0 : rect(heading).top - rect(frame).top, rect(heading).left - rect(component).left);
+      const layout = getComputedStyle(frame);
+      const centred = layout.display === 'flex' && layout.flexDirection === 'column' ? layout.justifyContent.includes('center') : layout.display === 'grid' && layout.alignContent.includes('center');
+      const contents = document.createRange();
+      contents.selectNodeContents(frame);
+      const middle = box => (box.top + box.bottom) / 2;
+      spacing.push(centred ? middle(contents.getBoundingClientRect()) - middle(rect(frame)) : rect(heading).top - rect(frame).top, rect(heading).left - rect(component).left);
       let following = heading;
       let content;
       while (following && following !== component && !content) {
