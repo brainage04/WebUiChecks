@@ -135,6 +135,8 @@ export function inspectPage(options) {
     const occupied = [];
     rows.forEach((row, rowIndex) => {
       const cells = [...row.querySelectorAll('th,td,[role="cell"],[role="columnheader"],[role="rowheader"]')].filter(cell => cell.closest(rowSelector) === row && cell.closest(tableSelector) === table);
+      const boxes = cells.filter(visible).map(rect);
+      const isStacked = boxes.length > 1 && Math.max(...boxes.map(box => box.top)) >= Math.min(...boxes.map(box => box.bottom));
       let column = 0;
       for (const cell of cells) {
         const columnSpan = Math.max(1, cell.colSpan || Number(cell.getAttribute('aria-colspan')) || 1);
@@ -148,7 +150,7 @@ export function inspectPage(options) {
           for (let index = 0; index < columnSpan; index++) slots.add(column + index);
           occupied[rowIndex + offset] = slots;
         }
-        if (columnSpan === 1 && visible(cell) && !ignored(cell) && cell.textContent.trim()) {
+        if (!isStacked && columnSpan === 1 && visible(cell) && !ignored(cell) && cell.textContent.trim()) {
           const list = columns.get(column) ?? [];
           list.push(cell);
           columns.set(column, list);
