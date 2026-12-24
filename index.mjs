@@ -37,7 +37,7 @@ export const defaultMatrix = Object.freeze([
 ]);
 const controlSelector = 'button,input:not([type="hidden"]),select,textarea,a[href],summary,[role="button"],[contenteditable="true"]';
 const observations = new WeakMap();
-export const timeoutPolicy = Object.freeze({baseMs:30_000, actionMs:5_000, perControlOverheadMs:1_000, maximumMs:600_000, loadMs:180_000, keyboardMs:180_000});
+export const timeoutPolicy = Object.freeze({baseMs:30_000, actionMs:5_000, perControlOverheadMs:1_000, maximumMs:600_000, loadMs:180_000, keyboardMs:180_000, screenshotMs:30_000});
 
 export async function auditRoute(page, config) {
   const result = {findings:[],resets:[],excluded:[],controls:0};
@@ -214,7 +214,7 @@ async function runGenerated({playwright,testInfo,config,geometry,route,timeoutMs
   } finally {
     try {
       if (page && !page.isClosed()) {
-        try { await page.screenshot({path:join(outputDir,'page.png'),fullPage:true}); }
+        try { await page.screenshot({path:join(outputDir,'page.png'),fullPage:true,timeout:timeoutPolicy.screenshotMs}); }
         catch (error) { result = {...result,screenshotError:error.stack ?? String(error)}; failure ??= error; }
       }
       await writeFile(join(outputDir,'result.json'),JSON.stringify({route,geometry,...result},null,2));
