@@ -46,6 +46,7 @@ const faults = {
   },
 };
 const clean = {
+  'a card beside one that has not faded in yet': wrap('<div class="cards" style="grid-auto-rows:1fr;align-items:stretch"><div class="card"><p>Allowed</p></div><div class="card" style="opacity:0"><p>Not allowed, with the reasons why, on many lines</p></div></div>',card),
   'a list whose items stand side by side': wrap(`<ul style="display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0">${boxes}Duels</li>${boxes}Races</li>${boxes}Arena</li></ul>`),
   'a table stacked for a phone': wrap('<table style="display:block"><tbody style="display:block">'+['Sodium','Lithium and more words'].map(name => `<tr style="display:block"><th scope="row" style="display:block;text-align:left">${name}</th><td style="display:block">Yes</td></tr>`).join('')+'</tbody></table>'),
   'a title under a picture of any height, beside a badge': wrap(`<div style="display:grid;gap:16px">${showcase(100)}${showcase(60,true)}</div>`),

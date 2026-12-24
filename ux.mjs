@@ -271,7 +271,9 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
   const contentCard = `:is(${cardComponent}):not(.control-card,.stat-card)`;
   const gridCards = new Set(), peers = new Set();
   function cardGrid(el,style) {
-    const items = children(el).filter(item => item.matches(cardSelector) && !['absolute','fixed'].includes(getComputedStyle(item).position));
+    // A card that has not faded in yet still shapes its row.
+    const laidOut = [...el.children].filter(item => item.getClientRects().length && item.matches(cardSelector) && !['absolute','fixed'].includes(getComputedStyle(item).position));
+    const items = laidOut.filter(visible);
     if (!items.length) return;
     const {rowGap,columnGap} = style;
     if (rowGap !== columnGap) add('card-gap',el,`Row gap ${rowGap}, column gap ${columnGap}`);
@@ -284,7 +286,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
     for (const card of cards) {
       const {item,box} = card;
       gridCards.add(item);
-      if (cards.length > 1) peers.add(item);
+      if (laidOut.length > 1) peers.add(item);
       if (card.content && differs(box.height,tallest)) add('card-height',item,`Height ${box.height}px vs tallest card ${tallest}px`);
       if (!first || box.top >= first.box.bottom) {
         first = card;
