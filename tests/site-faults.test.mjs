@@ -45,7 +45,13 @@ const faults = {
     check:'spacing',selector:'article.wide',bad:wrap(centred('20px 16px','40px 16px 0')),good:wrap(centred('20px 16px','20px 16px')),
   },
 };
+const disclosure = after => `<p id="above">Above</p><details id="more"><summary style="height:44px">More</summary><p>Inside</p></details><p id="below">Below</p>${after}`;
+const facts = '<p style="width:180px">26.3 | fabric, neoforge | server-and-client | <span>unreleased</span></p>';
 const clean = {
+  'opening a disclosure moves what follows it': wrap(disclosure('')),
+  'separators between facts are not words': wrap(facts),
+  'text laid over a picture': wrap('<div style="position:relative;isolation:isolate;height:200px"><div style="position:absolute;inset:0;z-index:-1"><canvas style="width:100%;height:100%"></canvas></div><p style="color:#fff">Words on a picture</p></div>'),
+  'a link to a text file': wrap('<a style="display:inline-block;width:80px;height:44px" href="/licence.txt">Licence</a>'),
   'a card beside one that has not faded in yet': wrap('<div class="cards" style="grid-auto-rows:1fr;align-items:stretch"><div class="card"><p>Allowed</p></div><div class="card" style="opacity:0"><p>Not allowed, with the reasons why, on many lines</p></div></div>',card),
   'a list whose items stand side by side': wrap(`<ul style="display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0">${boxes}Duels</li>${boxes}Races</li>${boxes}Arena</li></ul>`),
   'a table stacked for a phone': wrap('<table style="display:block"><tbody style="display:block">'+['Sodium','Lithium and more words'].map(name => `<tr style="display:block"><th scope="row" style="display:block;text-align:left">${name}</th><td style="display:block">Yes</td></tr>`).join('')+'</tbody></table>'),
@@ -64,21 +70,22 @@ const pages = new Map();
 before(async () => {
   for (const [name,{bad,good}] of Object.entries(faults)) { pages.set(`/${pages.size}`,bad); pages.set(`/${pages.size}`,good); faults[name].routes = [`/${pages.size-2}`,`/${pages.size-1}`]; }
   for (const [name,html] of Object.entries(clean)) { clean[name] = `/${pages.size}`; pages.set(clean[name],html); }
+  pages.set('/licence.txt','-'.repeat(200));
   pages.set('/orphan',wrap('<p id="orphan">Three short words that then end alone.</p>','p{width:35ch}'));
   pages.set('/alone',wrap('<h2><a href="#project">Project</a></h2>'));
   pages.set('/keyboard',wrap(`<label style="display:block;position:relative;padding:20px"><span>Drop or paste a picture here</span><input type="file" aria-label="Picture" style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%)"></label><p>Read about all of <a href="#one">the first long link</a> and <a href="#two">the other one</a>.</p>`,'label:focus-within{background:#cde}'));
   pages.set('/grows',wrap('<button id="play" style="width:80px;height:44px;padding:0;border:0" onclick="this.style.width=\'60px\'">Play</button>'));
-  server = createServer((request,response) => { response.setHeader('content-type','text/html'); response.end(pages.get(request.url)); });
+  server = createServer((request,response) => { response.setHeader('content-type',request.url.endsWith('.txt') ? 'text/plain' : 'text/html'); response.end(pages.get(request.url)); });
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   baseURL = `http://127.0.0.1:${server.address().port}`;
   browser = await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
 });
 after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
 
-async function findings(route,width = 640,routes) {
+async function findings(route,width = 640,routes,expectedChanges) {
   const touch = width === phoneWidth;
   const context = await browser.newContext({viewport:{width,height:600},isMobile:touch,hasTouch:touch});
-  try { return (await auditRoute(await context.newPage(),{baseURL,route,routes,touch,ux:true,observationMs:100,repetitions:1})).findings; }
+  try { return (await auditRoute(await context.newPage(),{baseURL,route,routes,expectedChanges,touch,ux:true,observationMs:100,repetitions:1})).findings; }
   finally { await context.close(); }
 }
 
@@ -119,6 +126,36 @@ test('a page with its own test is not checked again through a link',async () => 
   pages.set('/links',wrap(`<a style="display:inline-block;width:80px;height:44px" href="${bad}">Page</a>`));
   assert.deepEqual(await findings('/links',640,['/links',bad]),[]);
   assert.ok((await findings('/links',640,['/links'])).some(finding => finding.check === 'blank-space'),'A page without its own test is still checked');
+});
+
+test('a disclosure that moves what stands above it still fails',async () => {
+  pages.set('/upwards',wrap(disclosure('<script>more.ontoggle=()=>{above.style.marginLeft="20px"}</script>')));
+  const shifted = (await findings('/upwards')).filter(finding => finding.check === 'shift');
+  assert.deepEqual([...new Set(shifted.map(finding => finding.selector))],['#above']);
+});
+test('white text on a white page still fails beside a picture',async () => {
+  pages.set('/pale',wrap('<div style="position:relative;height:200px"><canvas style="position:absolute;left:0;top:80px;width:50px;height:50px"></canvas><p style="color:#eee">Pale words</p></div>'));
+  assert.ok((await findings('/pale')).some(finding => finding.check === 'contrast'));
+});
+test('a message that changes by itself is not blamed on a control',async () => {
+  pages.set('/message',wrap('<button style="width:80px;height:44px;padding:0;border:0">Go</button><p id="note">Loading</p><script>setTimeout(()=>note.hidden=true,60)</script>'));
+  assert.ok((await findings('/message')).some(finding => finding.check === 'shift' && finding.selector === '#note'));
+  assert.deepEqual(await findings('/message',640,undefined,['#note']),[]);
+});
+test('focus goes card by card, and going back up inside one column fails',async () => {
+  const control = id => `<button id="${id}" style="display:block;width:80px;height:44px;margin:8px">${id}</button>`;
+  pages.set('/cards',wrap(`<div style="display:grid;grid-template-columns:1fr 1fr">${['a','b'].map(name => `<div>${control(`${name}1`)}${control(`${name}2`)}</div>`).join('')}</div>`));
+  pages.set('/backwards',wrap(`<div style="display:flex;flex-direction:column-reverse">${control('lower')}${control('upper')}</div>`));
+  const order = async route => {
+    const page = await browser.newPage({viewport:{width:640,height:600}});
+    try {
+      const result = {findings:[],resets:[],excluded:[],controls:0};
+      await auditKeyboard(page,{baseURL,route,ux:true,result});
+      return result.findings.filter(finding => finding.check === 'focus-order').map(finding => finding.selector);
+    } finally { await page.close(); }
+  };
+  assert.deepEqual(await order('/cards'),[]);
+  assert.deepEqual(await order('/backwards'),['#upper']);
 });
 
 test('a finding quotes its element and a shift gives both sizes', async () => {

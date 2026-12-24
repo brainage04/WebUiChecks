@@ -103,7 +103,8 @@ export function inspectPage(options) {
           nodes.push({node, start: text.length, end: text.length + node.textContent.length});
           text += node.textContent;
         }
-        const words = [...text.matchAll(/\S+/g)].slice(-2);
+        // A separator between two facts is no word.
+        const words = [...text.matchAll(/\S*[\p{L}\p{N}]\S*/gu)].slice(-2);
         if (words.length === 2) {
           const wordBoxes = words.map(word => {
             const start = nodes.find(part => part.end > word.index);
@@ -119,8 +120,11 @@ export function inspectPage(options) {
           pen.font = style.font;
           pen.letterSpacing = style.letterSpacing;
           const together = wordBoxes.flat().reduce((sum,box) => sum + box.width,pen.measureText(' ').width);
-          const room = element.clientWidth ? element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) : Infinity;
-          if (together <= room && wordBoxes[1].some(box => Math.abs(box.top - lastTop) <= options.tolerance) && wordBoxes[0].length && wordBoxes[0].every(box => box.top < lastTop - options.tolerance)) add('text', element, 'Last line contains a single orphan word');
+          let holder = nodes.at(-1).node.parentElement;
+          while (holder !== element && getComputedStyle(holder).display.startsWith('inline')) holder = holder.parentElement;
+          const inner = getComputedStyle(holder);
+          const room = holder.clientWidth ? holder.clientWidth - parseFloat(inner.paddingLeft) - parseFloat(inner.paddingRight) : Infinity;
+          if (together <= room - options.tolerance && wordBoxes[1].some(box => Math.abs(box.top - lastTop) <= options.tolerance) && wordBoxes[0].length && wordBoxes[0].every(box => box.top < lastTop - options.tolerance)) add('text', element, 'Last line contains a single orphan word');
         }
       }
     }
@@ -292,8 +296,15 @@ export function startObservation({selector, options, reportBinding, expectedChan
   const baseline = new Map();
   const findings = [];
   const pending = [];
-  const visible = element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden';
+  const visible = element => element.getClientRects().length && element.checkVisibility({opacityProperty:true,visibilityProperty:true});
   const ignored = element => element.closest('[data-ui-check-ignore]');
+  // Opening a details element makes it and everything around it longer and moves what follows down, and nothing else.
+  const details = control.matches('summary') ? control.parentElement : undefined;
+  const opens = (element,before,bounds) => {
+    if (!details || element === control || Math.abs(bounds.x + scrollX - before[0]) > options.tolerance || Math.abs(bounds.width - before[2]) > options.tolerance) return false;
+    if (element.contains(details)) return Math.abs(bounds.y + scrollY - before[1]) <= options.tolerance;
+    return details.contains(element) || (Math.abs(bounds.height - before[3]) <= options.tolerance && !!(details.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING));
+  };
   const expected = element => expectedChanges.some(selector => element.matches(selector));
   const box = element => { const r = element.getBoundingClientRect(); return [r.x + scrollX,r.y + scrollY,r.width,r.height]; };
   // Scrolling moves a pinned element through the document while it stays put in the window.
@@ -329,6 +340,7 @@ export function startObservation({selector, options, reportBinding, expectedChan
   let widthChanged = false;
   const sample = () => {
     if (location.href !== sourceURL) { active = false; return; }
+    if (!innerWidth) { if (active) requestAnimationFrame(sample); return; }
     const currentWidth = document.documentElement.clientWidth;
     if (!widthChanged && Math.abs(currentWidth - width) > options.tolerance) {
       report({check:'shift', selector:'html', message:`Page width changed from ${width}px to ${currentWidth}px`});
@@ -341,6 +353,7 @@ export function startObservation({selector, options, reportBinding, expectedChan
       const bounds = current?.getBoundingClientRect();
       const stays = before.scroll && bounds && Math.abs(bounds.x + before.scroll[0] - before.bounds[0]) <= options.tolerance && Math.abs(bounds.y + before.scroll[1] - before.bounds[1]) <= options.tolerance;
       const moved = bounds && (!stays && (Math.abs(bounds.x + scrollX - before.bounds[0]) > options.tolerance || Math.abs(bounds.y + scrollY - before.bounds[1]) > options.tolerance) || Math.abs(bounds.width - before.bounds[2]) > options.tolerance || Math.abs(bounds.height - before.bounds[3]) > options.tolerance);
+      if (moved && visible(current) && opens(current,before.bounds,bounds)) continue;
       if (!current || !visible(current) || moved) {
         const size = values => `${Math.round(values[2])}x${Math.round(values[3])}px`;
         const now = current && visible(current) ? box(current) : undefined;

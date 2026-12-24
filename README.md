@@ -47,7 +47,7 @@ import { checkStaticSite } from '@brainage04/web-ui-checks/static-site';
 checkStaticSite();
 ```
 
-Build the site, then run `CHROMIUM_PATH="$(command -v chromium)" npx playwright test`. `checkStaticSite` takes `interactions`, `setup` and `directory` (default `dist`). `builtRoutes(directory)` returns the same list of pages for a config of your own.
+Build the site, then run `CHROMIUM_PATH="$(command -v chromium)" npx playwright test`. `checkStaticSite` takes `interactions`, `expectedChanges`, `setup` and `directory` (default `dist`). `builtRoutes(directory)` returns the same list of pages for a config of your own.
 
 ## Checks
 
@@ -135,7 +135,7 @@ Mark a line that shows a name and a value as two columns with `data-ui-pair`. It
 
 Use `data-ui-row` for controls that share a height and gap, `data-ui-column` for items that share edges and `data-ui-grid="2:1"` for a grid whose first column should be twice as wide as its second. Leave the grid value empty to check wrapping alone.
 
-An element subtree with `data-ui-check-ignore` is excluded. Use this only for a documented intentional exception, such as an animated media surface, never to hide a failing control. For intentional disclosure, set `expectedChanges: ['#details', '#following']` on its interaction. Only those directly matching elements lose geometry checks. Other anchors, control actions and static audits remain active. Navigation and replaced controls restart from the source route for the next repetition, recorded in `resets`. Identical DOM replacement does not fail solely because node identity changes. A link to another site gets an empty answer, so the kit never loads that site. A link to a page in `routes` is followed once and its page is checked by its own test. Audit other destination routes separately. Shadow DOM and cross-origin frames need app-owned scenarios.
+An element subtree with `data-ui-check-ignore` is excluded. Use this only for a documented intentional exception, such as an animated media surface, never to hide a failing control. For intentional disclosure, set `expectedChanges: ['#details', '#following']` on its interaction. Only those directly matching elements lose geometry checks. A top-level `expectedChanges` list names elements that change by themselves, such as a progress message. A `summary` needs no entry: its `details`, the elements around it and what follows may grow or move down, and nothing else may. Other anchors, control actions and static audits remain active. Navigation and replaced controls restart from the source route for the next repetition, recorded in `resets`. Identical DOM replacement does not fail solely because node identity changes. A link to another site gets an empty answer, so the kit never loads that site. A link to a page in `routes` is followed once and its page is checked by its own test. Audit other destination routes separately. Shadow DOM and cross-origin frames need app-owned scenarios.
 
 ## Timeouts and reports
 

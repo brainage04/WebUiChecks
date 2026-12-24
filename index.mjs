@@ -38,7 +38,7 @@ export const defaultMatrix = Object.freeze([
 ]);
 const controlSelector = 'button,input:not([type="hidden"]),select,textarea,a[href],summary,[role="button"],[contenteditable="true"]';
 const observations = new WeakMap();
-export const timeoutPolicy = Object.freeze({baseMs:30_000, actionMs:5_000, perControlOverheadMs:1_000, maximumMs:600_000, loadMs:180_000, keyboardMs:180_000, screenshotMs:30_000});
+export const timeoutPolicy = Object.freeze({baseMs:30_000, actionMs:5_000, perControlOverheadMs:4_000, maximumMs:600_000, loadMs:180_000, keyboardMs:180_000, screenshotMs:30_000});
 
 export async function auditRoute(page, config) {
   const result = {findings:[],resets:[],excluded:[],controls:0};
@@ -99,6 +99,13 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
     await page.exposeFunction('__webUiCheckReport',finding => observations.get(page)?.push(finding));
   }
   observations.set(page,findings);
+  // A tab that a link opens can take the size away from the page that is being watched.
+  const closeTab = tab => tab.close().catch(() => undefined);
+  page.on('popup',closeTab);
+  try { return await auditControls(); }
+  finally { page.off('popup',closeTab); }
+
+  async function auditControls() {
   const load = async (path = route) => {
     await page.goto(new URL(path,baseURL).href);
     await setup?.(page,path);
@@ -181,8 +188,9 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
       if (await locator.count() !== 1) throw new Error(`Interaction must match exactly one control: ${plan.selector ?? plan.index}`);
       if (await locator.getAttribute('type') === 'file' && !plan.value) throw new Error('File input requires an explicit interaction with a fixture path');
       await locator.scrollIntoViewIfNeeded();
+      await settle(page);
       await locator.evaluate((element,attribute) => element.setAttribute(attribute,''),marker);
-      await page.evaluate(startObservation,{selector,options,expectedChanges:plan.expectedChanges ?? [],reportBinding:'__webUiCheckReport'});
+      await page.evaluate(startObservation,{selector,options,expectedChanges:[...overrides.expectedChanges ?? [],...plan.expectedChanges ?? []],reportBinding:'__webUiCheckReport'});
     };
     await prepare();
     for (let repetition = 0; repetition < options.repetitions; repetition++) {
@@ -206,7 +214,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
         await page.evaluate(() => window.__uiCheckObservation?.stop());
         const {pathname} = new URL(page.url());
         const ownTest = pathname !== new URL(route,baseURL).pathname && overrides.routes?.includes(pathname);
-        if (!ownTest) await inspect();
+        if (!ownTest && await page.evaluate(() => document.contentType === 'text/html')) await inspect();
         resets.push({control:plan.selector ?? plan.index,repetition,reason:'Navigation or replaced control starts the next repetition from its route'});
         if (ownTest) break;
         if (repetition + 1 < options.repetitions) await prepare();
@@ -217,6 +225,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
     await page.evaluate(() => window.__uiCheckObservation?.stop());
   }
   return result;
+  }
 }
 
 function validateGeometry(matrix) {

@@ -80,7 +80,20 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
     const alpha = top[3];
     return alpha === 1 ? top : [0,1,2].map(i => top[i]*alpha+base[i]*(1-alpha));
   }
+  // A picture laid under the text is its background, and only its pixels tell the contrast.
+  function overPicture(el) {
+    const box = rect(el);
+    for (let node = el; node.parentElement; node = node.parentElement) {
+      for (const other of node.parentElement.children) {
+        if (other === node || !['absolute','fixed'].includes(getComputedStyle(other).position) || !(other.matches('img,video,canvas') || other.querySelector('img,video,canvas'))) continue;
+        const b = rect(other);
+        if (b.top < box.bottom && b.bottom > box.top && b.left < box.right && b.right > box.left) return true;
+      }
+    }
+    return false;
+  }
   function contrast(el,color,minimum) {
+    if (overPicture(el)) return false;
     const layers = [];
     let base;
     for (let node = el; node; node = node.parentElement) {
