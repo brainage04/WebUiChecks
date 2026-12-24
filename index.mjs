@@ -219,7 +219,8 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
       // The first inspection watched the page arrive, so later loads go straight to its end.
       await settle(page,{skip:true});
       await locator.evaluate((element,attribute) => element.setAttribute(attribute,''),activeMarker);
-      await page.evaluate(startObservation,{selector,options,expectedChanges:[...overrides.expectedChanges ?? [],...plan.expectedChanges ?? []],reportBinding:'__webUiCheckReport'});
+      const expectedChanges = await locator.evaluate((element,entries) => entries.filter(entry => !entry.controls || element.matches(entry.controls)).flatMap(entry => entry.changes ?? entry),[...overrides.expectedChanges ?? [],...plan.expectedChanges ?? []]);
+      await page.evaluate(startObservation,{selector,options,expectedChanges,reportBinding:'__webUiCheckReport'});
     };
     await prepare();
     for (let repetition = 0; repetition < options.repetitions; repetition++) {

@@ -28,8 +28,8 @@ export interface UiChecksOptions {
   contextOptions?: BrowserContextOptions;
   setup?: (page: Page, route: string) => Promise<void>;
   interactions?: Record<string, Interaction[]>;
-  /** Selectors of the elements that change by themselves, such as a progress message. */
-  expectedChanges?: string[];
+  /** Selectors of the elements that change by themselves, such as a progress message, and what named controls may move. */
+  expectedChanges?: (string | {controls: string; changes: string[]})[];
   load?: false | {settleMs?: number; shiftThreshold?: number; loadTimeoutMs?: number; scrollStepMs?: number};
   keyboard?: false | {maximumActivations?: number};
   tolerance?: number;
