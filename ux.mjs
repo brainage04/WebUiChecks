@@ -85,9 +85,9 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
     for (const other of node.parentElement?.children ?? []) {
       if (other === node || !['absolute','fixed'].includes(getComputedStyle(other).position)) continue;
       for (const media of [other,...other.querySelectorAll('img,video,canvas')]) {
-        if (!media.matches('img,video,canvas') || !visible(media)) continue;
+        if (!media.matches('img,video,canvas') || !media.checkVisibility({opacityProperty:true,visibilityProperty:true})) continue;
         const b = rect(media);
-        if (b.top < box.bottom && b.bottom > box.top && b.left < box.right && b.right > box.left) return true;
+        if (b.width && b.height && b.top < box.bottom && b.bottom > box.top && b.left < box.right && b.right > box.left) return true;
       }
     }
     return false;
