@@ -35,6 +35,8 @@ const faults = {
 const clean = {
   'a hidden select label and a hidden table head are not read as visible text': wrap(`<h2>Rates <span style="display:inline-block;width:56px;overflow:hidden"><label for="money" style="${hiddenText}">Currency of every price</label><select id="money" style="width:56px;height:44px"><option>AU</select></span></h2><div><table style="display:block;width:200px"><thead style="${hiddenText};display:block"><tr style="display:block"><th style="text-align:left">A long column heading that is only read aloud</table></div>`),
   'a select is as wide as its spaced text': wrap('<label>Rate</label><br><select aria-label="Rate" style="appearance:none;border:0;padding:0;width:92px;height:44px;letter-spacing:-2px;font:20px monospace"><option>AUD 12.00</select>'),
+  'an empty line that shares its cell with other text': wrap('<div style="display:grid"><p style="grid-area:1/1">Client scripts live here</p><p style="grid-area:1/1" id="later"></p></div>'),
+  'a sticky header stays put when a control scrolls the page': wrap('<header style="position:sticky;top:0;height:44px">Site</header><p style="margin-bottom:3000px">Above</p><button id="top" style="width:80px;height:44px;padding:0;border:0" onclick="scrollTo(0,0)">Top</button>'),
   'two last words that cannot share a line': wrap('<h1 style="font-size:40px">Terminal style websites</h1>'),
 };
 

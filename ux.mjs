@@ -346,6 +346,8 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
   }
   function blank(el,style,box) {
     if (box.height <= tolerance || box.width <= tolerance || ['absolute','fixed'].includes(style.position) || el.closest('[aria-hidden="true"]')) return;
+    const covers = other => { const b = rect(other); return other !== el && b.height && b.top < box.bottom && b.bottom > box.top && b.left < box.right && b.right > box.left; };
+    if ([...el.parentElement.children].some(covers)) return;
     const drawn = ['','::before','::after'].some(part => {
       const own = part ? getComputedStyle(el,part) : style;
       return (part && own.content !== 'none') || own.backgroundImage !== 'none' || rgba(own.backgroundColor)[3] || own.boxShadow !== 'none' || ['Top','Right','Bottom','Left'].some(side => parseFloat(own[`border${side}Width`]));

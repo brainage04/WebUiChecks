@@ -285,6 +285,11 @@ export function startObservation({selector, options, reportBinding, expectedChan
   const ignored = element => element.closest('[data-ui-check-ignore]');
   const expected = element => expectedChanges.some(selector => element.matches(selector));
   const box = element => { const r = element.getBoundingClientRect(); return [r.x + scrollX,r.y + scrollY,r.width,r.height]; };
+  // Scrolling moves a pinned element through the document while it stays put in the window.
+  const pinned = element => {
+    for (let current = element; current; current = current.parentElement) if (['sticky','fixed'].includes(getComputedStyle(current).position)) return true;
+    return false;
+  };
   const path = element => {
     if (element.id) return {id: element.id};
     const parts = [];
@@ -301,7 +306,7 @@ export function startObservation({selector, options, reportBinding, expectedChan
     if (reportBinding) pending.push(window[reportBinding](finding));
   };
   for (const element of document.body.querySelectorAll('*')) {
-    if (visible(element) && (element === control || !control.contains(element)) && !ignored(element) && !expected(element)) baseline.set(element, {bounds: box(element), path: path(element)});
+    if (visible(element) && (element === control || !control.contains(element)) && !ignored(element) && !expected(element)) baseline.set(element, {bounds: box(element), path: path(element), scroll: pinned(element) ? [scrollX,scrollY] : undefined});
   }
   const errorState = element => `${element.textContent}|${element.getAttribute('aria-invalid')}`;
   const initialErrors = new Map([...document.querySelectorAll(options.errorSelector)].filter(element => visible(element) && !ignored(element)).map(element => [element,errorState(element)]));
@@ -323,7 +328,8 @@ export function startObservation({selector, options, reportBinding, expectedChan
       const current = element.isConnected ? element : before.path.id ? document.getElementById(before.path.id) : document.querySelector(before.path.selector);
       if (current && (ignored(current) || expected(current))) continue;
       const bounds = current?.getBoundingClientRect();
-      const moved = bounds && (Math.abs(bounds.x + scrollX - before.bounds[0]) > options.tolerance || Math.abs(bounds.y + scrollY - before.bounds[1]) > options.tolerance || Math.abs(bounds.width - before.bounds[2]) > options.tolerance || Math.abs(bounds.height - before.bounds[3]) > options.tolerance);
+      const stays = before.scroll && bounds && Math.abs(bounds.x + before.scroll[0] - before.bounds[0]) <= options.tolerance && Math.abs(bounds.y + before.scroll[1] - before.bounds[1]) <= options.tolerance;
+      const moved = bounds && (!stays && (Math.abs(bounds.x + scrollX - before.bounds[0]) > options.tolerance || Math.abs(bounds.y + scrollY - before.bounds[1]) > options.tolerance) || Math.abs(bounds.width - before.bounds[2]) > options.tolerance || Math.abs(bounds.height - before.bounds[3]) > options.tolerance);
       if (!current || !visible(current) || moved) {
         const size = values => `${Math.round(values[2])}x${Math.round(values[3])}px`;
         const now = current && visible(current) ? box(current) : undefined;
