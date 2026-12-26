@@ -363,14 +363,15 @@ export function inspectPage(options) {
   }
   // Nothing of a line that ends in an ellipsis is drawn in the padding after it, also where the ellipsis is no excuse.
   function shownTextArea(node) {
-    let area = shownArea(node.parentElement);
+    let area = shownArea(node.parentElement), isOnLine = true;
     for (let owner = node.parentElement; owner; owner = owner.parentElement) {
       const style = getComputedStyle(owner);
-      if (drawsEllipsis(style)) {
+      if (isOnLine && drawsEllipsis(style)) {
         const box = clientBox(owner);
         area = common(area,{top:-Infinity,bottom:Infinity,left:box.left + parseFloat(style.paddingLeft),right:box.right - parseFloat(style.paddingRight)});
       }
-      if (!/^(?:inline|contents)/.test(style.display)) break;
+      if (['absolute','fixed'].includes(style.position)) break;
+      if (style.display !== 'inline' && style.display !== 'contents') isOnLine = style.display.startsWith('inline-');
     }
     return area;
   }

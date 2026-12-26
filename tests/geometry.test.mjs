@@ -195,8 +195,10 @@ test('a phone finds a page that is only a little too wide',async () => {
 });
 
 test('text cut in an inline block is reported once, and not over what stands beside it',() => everywhere(async (page,size) => {
-  const found = await inspect(page,beside(34).replace('">Underground water','">See <span style="display:inline-block;width:200px">Underground water</span>').replace('title="','title="See '));
-  assert.deepEqual(found.map(({check}) => check),['text'],`${size}: ${JSON.stringify(found)}`);
+  for (const display of ['inline','block']) {
+    const found = await inspect(page,beside(34).replace('">Underground water',`">See <span style="display:inline-block;width:200px"><span style="display:${display}">Underground water</span></span>`).replace('title="','title="See '));
+    assert.deepEqual(found.map(({check}) => check),['text'],`${size}: ${JSON.stringify(found)}`);
+  }
 }));
 
 test('words scrolled inside their own box are in reach',() => everywhere(async (page,size) => {
