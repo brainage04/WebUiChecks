@@ -101,11 +101,6 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   if (!(options.maximumColumnWaste >= 0 && options.maximumColumnWaste < 1)) throw new Error('maximumColumnWaste must be in [0, 1)');
   const {findings,resets,excluded} = result;
   if (!observations.has(page)) {
-    // Another site is not under test: an empty answer to a link that leads there keeps the page where it is.
-    await page.context().route(url => /^https?:$/.test(url.protocol) && url.origin !== new URL(baseURL).origin,route => {
-      const request = route.request();
-      return request.isNavigationRequest() && !insideFrame(request) ? route.fulfill({status:204}) : route.fallback();
-    });
     // Playwright does not report a tab that gets the empty answer. It would stay open over the page, which Chrome then draws once a second.
     await page.addInitScript(() => addEventListener('click',event => {
       const link = event.target.closest?.('a[target]');
@@ -120,8 +115,18 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   // A tab that a link opens can take the size away from the page that is being watched.
   const closeTab = tab => tab.close().then(() => page.bringToFront()).catch(() => undefined);
   page.on('popup',closeTab);
+  // Another site is not under test: an empty answer to a link that leads there keeps the page where it is.
+  const leavesSite = url => /^https?:$/.test(url.protocol) && url.origin !== new URL(baseURL).origin;
+  const stay = route => {
+    const request = route.request();
+    return request.isNavigationRequest() && !insideFrame(request) ? route.fulfill({status:204}) : route.fallback();
+  };
+  await page.context().route(leavesSite,stay);
   try { return await auditControls(); }
-  finally { page.off('popup',closeTab); }
+  finally {
+    page.off('popup',closeTab);
+    await page.context().unroute(leavesSite,stay);
+  }
 
   async function auditControls() {
   const load = async (path = route) => {
