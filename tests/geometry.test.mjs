@@ -6,7 +6,7 @@ import {defaults,inspectPage} from '../audit.mjs';
 import {auditUx,defaultMatrix} from '../index.mjs';
 
 let browser;
-before(async () => { browser = await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH}); });
+before(async () => { browser = await chromium.launch({headless:true,args:['--disable-gpu'],executablePath:process.env.CHROMIUM_PATH}); });
 after(async () => browser?.close());
 
 const document = body => `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page</title>
