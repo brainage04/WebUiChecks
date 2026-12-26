@@ -31,8 +31,8 @@ export function inspectPage(options) {
       if (style.textOverflow === 'ellipsis' && style.overflowX !== 'visible' && !/flex|grid/.test(style.display)) {
         const before = document.createRange();
         before.setStart(owner,0);
-        // The first box on a line is cut hard.
-        const isFirst = atom => { before.setEndBefore(atom); return ![...before.getClientRects()].some(box => box.width); };
+        // The first box on a line is cut hard, unlike one after words.
+        const isFirst = atom => { before.setEndBefore(atom); return !before.toString().trim(); };
         return atoms.some(isFirst) ? undefined : owner;
       }
       if (!style.display.startsWith('inline-')) return;

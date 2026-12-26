@@ -103,7 +103,7 @@ const planted = {
     finding:{check:'text',selector:'#note',message:/horizontally/},
   },
   'an ellipsis that an inline block does not get':{
-    bad:`<div id="note" title="Underground water" style="${cut}"><span style="display:inline-block;width:200px;margin-left:8px">Underground water</span></div>`,
+    bad:`<div id="note" title="Underground water" style="${cut}"><i style="position:absolute;width:16px;height:16px"></i><span style="display:inline-block;width:200px;margin-left:8px">Underground water</span></div>`,
     good:`<div id="note" title="See Underground water" style="${cut}">See <span style="display:inline-block;width:200px">Underground water</span></div>`,
     finding:{check:'text',selector:'#note',message:/horizontally/},
   },
