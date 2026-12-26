@@ -106,7 +106,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
       const request = route.request();
       return request.isNavigationRequest() && !insideFrame(request) ? route.fulfill({status:204}) : route.fallback();
     });
-    // Once a tab has opened over it, Chrome draws the page once a second, even after the tab has closed.
+    // Playwright does not report a tab that gets the empty answer. It would stay open over the page, which Chrome then draws once a second.
     await page.addInitScript(() => addEventListener('click',event => {
       const link = event.target.closest?.('a[target]');
       if (!link) return;
