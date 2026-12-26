@@ -203,10 +203,16 @@ test('a link that opens a tab is pressed without one, because Chrome then slows 
   pages.set('/tab',wrap('<a target="_blank" style="display:inline-block;width:80px;height:44px" href="https://example.invalid/">Out</a>'));
   const page = await browser.newPage({viewport:{width:640,height:600}});
   let tabs = 0;
-  page.on('popup',() => tabs++);
+  page.context().on('page',() => tabs++);
   try {
     assert.deepEqual((await auditRoute(page,{baseURL,route:'/tab',observationMs:100,repetitions:2})).findings,[]);
-    assert.equal(tabs,0);
+    const frames = await page.evaluate(async () => {
+      const end = performance.now()+500;
+      let count = 0;
+      while (performance.now() < end) { await new Promise(requestAnimationFrame); count++; }
+      return count;
+    });
+    assert.deepEqual({tabs,smooth:frames > 5},{tabs:0,smooth:true},`${frames} frames in half a second`);
     assert.equal(await page.locator('a').getAttribute('target'),'_blank');
   } finally { await page.close(); }
 });
