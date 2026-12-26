@@ -22,8 +22,9 @@ export function inspectPage(options) {
     findings.push({check, selector, message, ...(text && {text})});
   };
   const label = element => element.id ? `#${element.id}` : `${element.tagName.toLowerCase()}${element.className && typeof element.className === 'string' ? `.${element.className.trim().split(/\s+/).join('.')}` : ''}`;
-  // An ellipsis cuts the lines of its own element, and those of no block inside it.
-  const holdsOneLine = element => [...element.querySelectorAll('*')].every(child => /^(?:inline|contents|none)/.test(getComputedStyle(child).display));
+  // https://drafts.csswg.org/css-overflow-3/#text-overflow: a block container cuts its own lines, and those of no block inside it.
+  const cutsOwnLines = element => !/flex|grid/.test(getComputedStyle(element).display)
+    && [...element.querySelectorAll('*')].every(child => !child.textContent.trim() || /^(?:inline|contents|none)/.test(getComputedStyle(child).display));
   const tooltip = element => {
     const words = text => text.trim().replace(/\s+/g,' ');
     const described = element.closest('[aria-describedby]');
@@ -104,7 +105,7 @@ export function inspectPage(options) {
     if (overflowX || overflowY) {
       const {left,top,right,bottom} = clientBox(element);
       const boxes = textRects(element);
-      if (overflowX && !(style.textOverflow === 'ellipsis' && style.overflowX !== 'visible' && holdsOneLine(element) && tooltip(element))) {
+      if (overflowX && !(style.textOverflow === 'ellipsis' && style.overflowX !== 'visible' && cutsOwnLines(element) && tooltip(element))) {
         const box = boxes.find(box => box.left < left - options.tolerance || box.right > right + options.tolerance);
         if (box) add('text', element, `Text overflows horizontally and needs ${element.scrollWidth}px in ${element.clientWidth}px: ${place(box)} leaves ${place({left,top,right,bottom})}. Widen or wrap it, or cut it with an ellipsis and give the whole text in a title`, exact(element));
       }
@@ -120,7 +121,7 @@ export function inspectPage(options) {
         if (!lines.some(line => box.top < line.bottom && box.bottom > line.top)) lines.push(box);
       }
       if (element.tagName === 'BUTTON' && lines.length > 1) add('text', element, 'Button text wraps');
-      if (lines.length > 1) {
+      if (lines.length > 1 && style.webkitLineClamp === 'none') {
         const nodes = [];
         let text = '';
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -387,11 +388,12 @@ export function inspectPage(options) {
       let holder = element;
       while (holder && getComputedStyle(holder).position !== 'fixed') holder = holder.parentElement;
       const scrolled = holder ? 0 : scrollX;
-      const hidden = Math.max(0,...(isControl ? [whole,...texts] : texts).filter(isLarge).map(box => {
-        const [before,after] = isRtl ? [box.right + scrolled - root.clientWidth,root.clientWidth - box.left - scrolled] : [-box.left - scrolled,box.right + scrolled];
-        return after > options.tolerance ? before : 0;
-      }));
-      if (hidden > options.tolerance && !ignored(element) && !readAloudOnly(element)) add('text', element, `${exact(element)} at ${place(own)} is cut off by ${px(hidden)}px at the ${isRtl ? 'right' : 'left'} edge of the window, where the page cannot scroll`, exact(element));
+      const cuts = (isControl ? [whole,...texts] : texts).filter(isLarge).flatMap(box => {
+        const left = -box.left - scrolled, right = box.right + scrolled - root.clientWidth, width = box.right - box.left;
+        // The page scrolls to what lies beyond its end edge, unless that is fixed.
+        return [{edge:'left',by:left,reachable:isRtl && !holder},{edge:'right',by:right,reachable:!isRtl && !holder}].filter(({by,reachable}) => !reachable && by > options.tolerance && by < width - options.tolerance);
+      }).toSorted((a,b) => b.by - a.by);
+      if (cuts.length && !ignored(element) && !readAloudOnly(element)) add('text', element, `${exact(element)} at ${place(own)} is cut off by ${px(cuts[0].by)}px at the ${cuts[0].edge} edge of the window, where the page cannot scroll`, exact(element));
       if (!page || holder) continue;
       for (const [box,shown] of [[own,whole],...words.map((box,index) => [box,texts[index]])]) {
         const excess = isRtl ? -shown.left - scrollX : shown.right + scrollX - page.clientWidth;
