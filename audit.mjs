@@ -22,13 +22,25 @@ export function inspectPage(options) {
     findings.push({check, selector, message, ...(text && {text})});
   };
   const label = element => element.id ? `#${element.id}` : `${element.tagName.toLowerCase()}${element.className && typeof element.className === 'string' ? `.${element.className.trim().split(/\s+/).join('.')}` : ''}`;
-  // https://drafts.csswg.org/css-overflow-3/#text-overflow: a block container draws the ellipsis, on its own lines only.
-  const endsInEllipsis = (node, element) => {
-    const style = getComputedStyle(element);
-    if (style.textOverflow !== 'ellipsis' || style.overflowX === 'visible' || /flex|grid/.test(style.display)) return false;
-    let owner = node.parentElement;
-    while (owner !== element && ['inline','contents'].includes(getComputedStyle(owner).display)) owner = owner.parentElement;
-    return owner === element;
+  // The box that ends the line of a text in an ellipsis: https://drafts.csswg.org/css-overflow-3/#text-overflow
+  const ellipsisOf = node => {
+    const atoms = [];
+    for (let owner = node.parentElement; owner; owner = owner.parentElement) {
+      const style = getComputedStyle(owner);
+      if (style.display === 'inline' || style.display === 'contents') continue;
+      if (style.textOverflow === 'ellipsis' && style.overflowX !== 'visible' && !/flex|grid/.test(style.display)) {
+        const box = contentBox(owner, style);
+        // The first box on a line is cut hard.
+        const isFirst = atom => (style.direction === 'rtl' ? box.right - rect(atom).right : rect(atom).left - box.left) <= options.tolerance;
+        return atoms.some(isFirst) ? undefined : {element:owner,box};
+      }
+      if (!style.display.startsWith('inline-')) return;
+      atoms.push(owner);
+    }
+  };
+  const contentBox = (element, style) => {
+    const box = clientBox(element);
+    return {...box,left:box.left + parseFloat(style.paddingLeft),right:box.right - parseFloat(style.paddingRight)};
   };
   const tooltip = element => {
     const words = text => text.trim().replace(/\s+/g,' ');
@@ -111,7 +123,7 @@ export function inspectPage(options) {
       const {left,top,right,bottom} = clientBox(element);
       const boxes = textRects(element);
       if (overflowX) {
-        const box = boxes.find(box => (box.left < left - options.tolerance || box.right > right + options.tolerance) && !(endsInEllipsis(box.node,element) && tooltip(element)));
+        const box = boxes.find(box => (box.left < left - options.tolerance || box.right > right + options.tolerance) && !(ellipsisOf(box.node)?.element === element && tooltip(element)));
         if (box) add('text', element, `Text overflows horizontally and needs ${element.scrollWidth}px in ${element.clientWidth}px: ${place(box)} leaves ${place({left,top,right,bottom})}. Widen or wrap it, or cut it with an ellipsis and give the whole text in a title`, exact(element));
       }
       if (overflowY && !(style.webkitLineClamp !== 'none' && tooltip(element))) {
@@ -354,12 +366,7 @@ export function inspectPage(options) {
       const style = getComputedStyle(current);
       if (style.display !== 'inline' && style.display !== 'contents') {
         const box = clientBox(current);
-        if (style.overflowX !== 'visible') {
-          // An ellipsis ends the text before the padding.
-          const [before,after] = style.textOverflow === 'ellipsis' ? [style.paddingLeft,style.paddingRight].map(parseFloat) : [0,0];
-          area.left = Math.max(area.left,box.left + before);
-          area.right = Math.min(area.right,box.right - after);
-        }
+        if (style.overflowX !== 'visible') { area.left = Math.max(area.left,box.left); area.right = Math.min(area.right,box.right); }
         if (style.overflowY !== 'visible') { area.top = Math.max(area.top,box.top); area.bottom = Math.min(area.bottom,box.bottom); }
       }
       if (style.position === 'fixed') break;
@@ -479,7 +486,9 @@ export function inspectPage(options) {
       range.setStart(node,node.data.search(/\S/));
       range.setEnd(node,node.data.trimEnd().length);
       const style = getComputedStyle(element);
-      items.push(...pieces(node,[...range.getClientRects()].map(box => onLine(box,style)),shownArea(element)));
+      const area = shownArea(element), ellipsis = ellipsisOf(node)?.box;
+      if (ellipsis) Object.assign(area,{left:Math.max(area.left,ellipsis.left),right:Math.min(area.right,ellipsis.right)});
+      items.push(...pieces(node,[...range.getClientRects()].map(box => onLine(box,style)),area));
     }
     // How the side of an overlap below the shared ancestor is laid out.
     const layerOf = (node, ancestor) => {

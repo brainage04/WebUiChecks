@@ -39,6 +39,8 @@ const row = padding => `<tr><td style="padding-left:${padding}px">Desk</td><td>F
 
 const cover = tag => `<div style="position:relative;width:200px"><p id="under" style="margin:0">Words</p><${tag} id="cover" aria-label="Open" style="position:absolute;inset:0;width:100%"></${tag.split(' ')[0]}></div>`;
 
+const beside = gap => `<div title="Underground water" style="${cut};position:relative;width:160px;padding-right:70px">Underground water${['first','second'].map((id,index) => `<button id="${id}" aria-label="${id}" style="position:absolute;top:0;right:${index*gap}px;width:32px;height:24px"></button>`).join('')}</div>`;
+
 const planted = {
   'buttons on each other':{
     bad:buttons(-24),good:buttons(8),
@@ -103,12 +105,16 @@ const planted = {
   },
   'an ellipsis that an inline block does not get':{
     bad:`<div id="note" title="Underground water" style="${cut}"><span style="display:inline-block;width:200px">Underground water</span></div>`,
-    good:`<div id="note" title="Underground water" style="${cut}"><span>Underground water</span></div>`,
+    good:`<div id="note" title="See Underground water" style="${cut}">See <span style="display:inline-block;width:200px">Underground water</span></div>`,
     finding:{check:'text',selector:'#note',message:/horizontally/},
   },
   'a last word alone under a clamp that cuts nothing':{
     bad:clamped('').replace('clamp:2','clamp:3'),good:clamped('').replace('clamp:2','clamp:3').replace('width:120px','width:200px'),
     finding:{check:'text',selector:'#note',message:/orphan/},
+  },
+  'icon buttons beside an ellipsis':{
+    bad:beside(0),good:beside(34),
+    finding:{check:'overlap',selector:'#first',message:/#second by 32 × 24px/},
   },
   'lines cut off without the whole text at hand':{
     bad:clamped(''),good:clamped('title="Underground water runs deep"'),
