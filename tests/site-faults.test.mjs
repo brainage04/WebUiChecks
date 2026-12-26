@@ -205,6 +205,18 @@ test('a control is found again after a link before it gets its address',async ()
   assert.deepEqual(await findings('/late'),[]);
 });
 
+test('one browser context audits two sites in turn',async () => {
+  const size = 'style="display:inline-block;width:80px;height:44px"';
+  const site = createServer((request,response) => { response.setHeader('content-type','text/html'); response.end(wrap(`<a ${size} href="#here">Here</a>`)); });
+  await new Promise(resolve => site.listen(0,'127.0.0.1',resolve));
+  const context = await browser.newContext({viewport:{width:640,height:600}});
+  try {
+    const page = await context.newPage();
+    pages.set('/first',wrap(`<a ${size} href="#here">Here</a>`));
+    for (const url of [baseURL,`http://127.0.0.1:${site.address().port}`]) assert.equal((await auditRoute(page,{baseURL:url,route:'/first',observationMs:100,repetitions:1})).controls,1);
+  } finally { await context.close(); await new Promise(resolve => site.close(resolve)); }
+});
+
 test('a link that opens a tab leaves no tab open over the page',async () => {
   pages.set('/tab',wrap('<a target="_blank" style="display:inline-block;width:80px;height:44px" href="https://example.invalid/">Out</a>'));
   const page = await browser.newPage({viewport:{width:640,height:600}});
