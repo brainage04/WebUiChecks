@@ -23,11 +23,11 @@ export function inspectPage(options) {
   };
   const label = element => element.id ? `#${element.id}` : `${element.tagName.toLowerCase()}${element.className && typeof element.className === 'string' ? `.${element.className.trim().split(/\s+/).join('.')}` : ''}`;
   // The box that cuts a text of its own lines with an ellipsis: https://drafts.csswg.org/css-overflow-3/#text-overflow
+  const drawsEllipsis = ({display,textOverflow,overflowX}) => textOverflow === 'ellipsis' && overflowX !== 'visible' && !/flex|grid/.test(display);
   const ellipsisOf = node => {
     let owner = node.parentElement;
     while (['inline','contents'].includes(getComputedStyle(owner).display)) owner = owner.parentElement;
-    const {display,textOverflow,overflowX} = getComputedStyle(owner);
-    return textOverflow === 'ellipsis' && overflowX !== 'visible' && !/flex|grid/.test(display) ? owner : undefined;
+    return drawsEllipsis(getComputedStyle(owner)) ? owner : undefined;
   };
   const tooltip = element => {
     const words = text => text.trim().replace(/\s+/g,' ');
@@ -361,11 +361,18 @@ export function inspectPage(options) {
     }
     return area;
   }
+  // Nothing of a line that ends in an ellipsis is drawn in the padding after it, also where the ellipsis is no excuse.
   function shownTextArea(node) {
-    const area = shownArea(node.parentElement), owner = ellipsisOf(node);
-    if (!owner) return area;
-    const box = clientBox(owner), style = getComputedStyle(owner);
-    return common(area,{...box,top:-Infinity,bottom:Infinity,left:box.left + parseFloat(style.paddingLeft),right:box.right - parseFloat(style.paddingRight)});
+    let area = shownArea(node.parentElement);
+    for (let owner = node.parentElement; owner; owner = owner.parentElement) {
+      const style = getComputedStyle(owner);
+      if (drawsEllipsis(style)) {
+        const box = clientBox(owner);
+        area = common(area,{top:-Infinity,bottom:Infinity,left:box.left + parseFloat(style.paddingLeft),right:box.right - parseFloat(style.paddingRight)});
+      }
+      if (['absolute','fixed'].includes(style.position)) break;
+    }
+    return area;
   }
   function common(a, b) {
     return {left:Math.max(a.left,b.left),top:Math.max(a.top,b.top),right:Math.min(a.right,b.right),bottom:Math.min(a.bottom,b.bottom)};
