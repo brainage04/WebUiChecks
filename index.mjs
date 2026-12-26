@@ -106,6 +106,14 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
       const request = route.request();
       return request.isNavigationRequest() && !insideFrame(request) ? route.fulfill({status:204}) : route.fallback();
     });
+    // Once a tab has opened over it, Chrome draws the page once a second, even after the tab has closed.
+    await page.addInitScript(() => addEventListener('click',event => {
+      const link = event.target.closest?.('a[target]');
+      if (!link) return;
+      const target = link.getAttribute('target');
+      link.removeAttribute('target');
+      setTimeout(() => link.setAttribute('target',target));
+    },{capture:true}));
     await page.exposeFunction('__webUiCheckReport',finding => observations.get(page)?.push(finding));
   }
   observations.set(page,findings);
