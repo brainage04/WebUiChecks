@@ -74,10 +74,16 @@ async function showAll(page) {
 // Colours and positions halfway through a transition belong to neither state.
 async function settle(page, {skip = false} = {}) {
   await page.evaluate(async skip => {
-    // What just scrolled into view starts its animation within two frames.
     // A page behind another tab gets no frames, and a busy runner takes hundreds of milliseconds for one.
     const longestFrameMs = 1000;
-    for (let frame = 0; frame < 2; frame++) await new Promise(resolve => { requestAnimationFrame(resolve); setTimeout(resolve,longestFrameMs); });
+    const within = start => new Promise(resolve => { start(resolve); setTimeout(resolve,longestFrameMs); });
+    const frame = () => within(requestAnimationFrame);
+    await frame();
+    // What just scrolled into view starts its animation once the page's observers are told. A new observer is told no earlier.
+    let observer;
+    await within(resolve => { observer = new IntersectionObserver(resolve); observer.observe(document.documentElement); });
+    observer.disconnect();
+    await frame();
     await Promise.all(document.getAnimations()
       .filter(animation => animation.playState === 'running' && animation.timeline === document.timeline && Number.isFinite(animation.effect.getComputedTiming().endTime))
       .map(animation => {
