@@ -16,6 +16,7 @@ export const defaults = Object.freeze({
 export function inspectPage(options) {
   const findings = [];
   const excerptLength = 60;
+  const controlSelector = 'a[href],button,input:not([type="hidden"]),select,textarea,summary,[role="button"],[role="link"],[role="checkbox"],[role="switch"],[role="tab"],[role="option"],[role="menuitem"]';
   const add = (check, element, message, selector = label(element)) => {
     const text = (element.innerText ?? '').trim().replace(/\s+/g,' ').slice(0,excerptLength);
     findings.push({check, selector, message, ...(text && {text})});
@@ -101,7 +102,7 @@ export function inspectPage(options) {
     if (overflowX || overflowY) {
       const {left,top,right,bottom} = clientBox(element);
       const boxes = textRects(element);
-      if (overflowX && !(style.textOverflow === 'ellipsis' && tooltip(element))) {
+      if (overflowX && !(style.textOverflow === 'ellipsis' && style.overflowX !== 'visible' && tooltip(element))) {
         const box = boxes.find(box => box.left < left - options.tolerance || box.right > right + options.tolerance);
         if (box) add('text', element, `Text overflows horizontally and needs ${element.scrollWidth}px in ${element.clientWidth}px: ${place(box)} leaves ${place({left,top,right,bottom})}. Widen or wrap it, or cut it with an ellipsis and give the whole text in a title`, exact(element));
       }
@@ -241,8 +242,13 @@ export function inspectPage(options) {
         return {cell, boxes, left, right, used: right - left};
       }).filter(content => content.boxes.length);
       for (const aligned of ['left','right','center']) {
-        const edges = contents.filter(content => alignment(content.cell) === aligned).map(content => aligned === 'left' ? content.left : aligned === 'right' ? content.right : (content.left + content.right) / 2);
-        if (edges.length > 1 && Math.max(...edges) - Math.min(...edges) > options.tolerance) add('alignment', cells[0], `Column rendered text does not share its alignment edge: ${aligned} edges run from ${px(Math.min(...edges))} to ${px(Math.max(...edges))}px`);
+        const edges = contents.filter(content => alignment(content.cell) === aligned)
+          .map(({cell,boxes,left,right}) => ({cell,box:{left,right,top:Math.min(...boxes.map(box => box.top)),bottom:Math.max(...boxes.map(box => box.bottom))},at:aligned === 'left' ? left : aligned === 'right' ? right : (left + right) / 2}))
+          .toSorted((a,b) => a.at - b.at);
+        if (edges.length < 2 || edges.at(-1).at - edges[0].at <= options.tolerance) continue;
+        const [first,last] = [edges[0],edges.at(-1)], median = edges[Math.floor(edges.length / 2)].at;
+        const [off,peer] = median - first.at > last.at - median ? [first,last] : [last,first];
+        add('alignment', off.cell, `Column text does not share its ${aligned} edge: ${exact(off.cell)} at ${place(off.box)} is ${px(last.at - first.at)}px from ${exact(peer.cell)} at ${place(peer.box)}`, exact(off.cell));
       }
       const necessaryWidth = Math.max(0, ...cells.map(cell => {
         const boxes = textRects(cell);
@@ -360,32 +366,43 @@ export function inspectPage(options) {
     const bodyScrolls = [root,document.body].every(element => getComputedStyle(element).overflowX !== 'visible');
     // A phone's innerWidth grows with a page that is too wide.
     const page = [root,...(bodyScrolls ? [document.body] : [])].find(element => element.scrollWidth > element.clientWidth + options.tolerance);
-    if (!page) return;
     const isRtl = getComputedStyle(root).direction === 'rtl';
     const range = document.createRange();
-    let widest = {excess:options.tolerance};
+    let widest = {excess:options.tolerance}, widestIgnored = false;
     for (const element of document.body.querySelectorAll('*')) {
       if (!visible(element) || getComputedStyle(element).position === 'fixed') continue;
       const boxes = [rect(element)];
+      // What a page draws beyond its start edge is out of reach of scrolling. Decoration may stand there, words and controls may not.
+      const readable = element.matches(controlSelector) ? [boxes[0]] : [];
       for (const node of element.childNodes) {
         if (node.nodeType !== Node.TEXT_NODE || !node.data.trim()) continue;
         range.selectNodeContents(node);
-        boxes.push(range.getBoundingClientRect());
+        readable.push(range.getBoundingClientRect());
+        boxes.push(readable.at(-1));
       }
+      if (!page && !readable.length) continue;
       const area = shownArea(element.parentElement);
+      const hidden = Math.max(0,...readable.map(box => common(box,area)).filter(isLarge).map(box => {
+        const [before,after] = isRtl ? [box.right + scrollX - root.clientWidth,root.clientWidth - box.left - scrollX] : [-box.left - scrollX,box.right + scrollX];
+        return after > options.tolerance ? before : 0;
+      }));
+      if (hidden > options.tolerance && !ignored(element) && !readAloudOnly(element)) add('text', element, `${exact(element)} at ${place(rect(element))} is cut off by ${px(hidden)}px at the ${isRtl ? 'right' : 'left'} edge of the window, where the page cannot scroll`, exact(element));
+      if (!page) continue;
       for (const box of boxes) {
         const shown = common(box,area);
         const excess = isRtl ? -shown.left - scrollX : shown.right + scrollX - page.clientWidth;
-        if (excess > widest.excess) widest = {excess,element,box};
+        if (excess <= widest.excess) continue;
+        if (ignored(element)) widestIgnored = true;
+        else widest = {excess,element,box};
       }
     }
+    if (!page) return;
     const size = `Page is ${page.scrollWidth}px wide in a ${page.clientWidth}px window`;
-    if (!widest.element) add('text', page, size);
-    else if (!ignored(widest.element)) add('text', widest.element, `${size}: ${exact(widest.element)} at ${place(widest.box)} is the widest. Let it shrink or wrap, or let its own box scroll`, exact(widest.element));
+    if (!widest.element && !widestIgnored) add('text', page, size);
+    else if (widest.element) add('text', widest.element, `${size}: ${exact(widest.element)} at ${place(widest.box)} is the widest. Let it shrink or wrap, or let its own box scroll`, exact(widest.element));
   }
 
   function checkOverlaps() {
-    const controlSelector = 'a[href],button,input:not([type="hidden"]),select,textarea,summary,[role="button"],[role="link"],[role="checkbox"],[role="switch"],[role="tab"],[role="option"],[role="menuitem"]';
     const fieldSelector = 'input,select,textarea';
     const shown = element => element.checkVisibility({opacityProperty:true,visibilityProperty:true}) && !ignored(element) && !readAloudOnly(element);
     const hasGround = style => style.backgroundColor !== 'rgba(0, 0, 0, 0)' || style.backgroundImage !== 'none' || style.backdropFilter !== 'none';
@@ -476,8 +493,8 @@ export function inspectPage(options) {
         if (own.node.nodeType !== Node.ELEMENT_NODE) continue;
         if ([...own.node.labels ?? []].some(label => label.contains(other.node))) return;
         const box = own.box, inner = other.box;
-        // An empty control over a whole card makes all of it a target.
-        if (!own.node.matches(fieldSelector) && !own.node.innerText.trim() && box.left <= inner.left && box.top <= inner.top && box.right >= inner.right && box.bottom >= inner.bottom) return;
+        // An empty control over a whole card makes all of its words a target.
+        if (other.node.nodeType === Node.TEXT_NODE && !own.node.matches(fieldSelector) && !own.node.innerText.trim() && box.left <= inner.left && box.top <= inner.top && box.right >= inner.right && box.bottom >= inner.bottom) return;
         // A unit or a button may stand in the padding of a field.
         if (own.node.matches(fieldSelector) && layer.position === 'absolute') {
           const style = getComputedStyle(own.node), whole = rect(own.node);

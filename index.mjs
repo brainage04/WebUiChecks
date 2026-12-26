@@ -27,14 +27,15 @@ export function pairSheet(candidates) {
 }
 
 export const defaultMatrix = Object.freeze([
+  {width:1280,height:900,zoom:1,deviceScaleFactor:1},
   {width:1280,height:800,zoom:1,deviceScaleFactor:1},
   {width:1600,height:900,zoom:1,deviceScaleFactor:1},
-  {width:1280,height:800,zoom:2,deviceScaleFactor:1},
-  {width:1280,height:800,zoom:4,deviceScaleFactor:1},
+  {width:1280,height:900,zoom:2,deviceScaleFactor:1},
+  {width:1280,height:900,zoom:4,deviceScaleFactor:1},
   {width:390,height:844,zoom:1,deviceScaleFactor:1,touch:true},
-  {width:1280,height:800,zoom:1,deviceScaleFactor:2},
-  {width:1280,height:800,zoom:2,deviceScaleFactor:2},
-  {width:1280,height:800,zoom:4,deviceScaleFactor:2},
+  {width:1280,height:900,zoom:1,deviceScaleFactor:2},
+  {width:1280,height:900,zoom:2,deviceScaleFactor:2},
+  {width:1280,height:900,zoom:4,deviceScaleFactor:2},
   {width:390,height:844,zoom:1,deviceScaleFactor:2,touch:true},
 ]);
 const controlSelector = 'button,input:not([type="hidden"]),select,textarea,a[href],summary,[role="button"],[contenteditable="true"]';

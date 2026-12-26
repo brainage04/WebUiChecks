@@ -36,8 +36,10 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
     for (let owner = node.parentElement; owner; owner = owner.parentElement) {
       const style = getComputedStyle(owner);
       if (style.overflowX === 'visible' || ['inline','contents'].includes(style.display)) continue;
-      left = Math.max(left,rect(owner).left);
-      right = Math.min(right,rect(owner).right);
+      const box = rect(owner), scale = box.width/owner.offsetWidth;
+      const inner = box.left+owner.clientLeft*scale;
+      left = Math.max(left,inner);
+      right = Math.min(right,inner+owner.clientWidth*scale);
     }
     return {left,right,top:edgeBox.top,bottom:edgeBox.bottom};
   };

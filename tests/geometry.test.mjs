@@ -33,6 +33,10 @@ const panel = 'height:60px;border:1px solid';
 const table = (display,cells = ['Name','Desk']) => `<style>thead,tbody{display:${display}}</style><table style="border-spacing:0"><thead><tr><th id="head">${cells[0]}</th><th>State</th></tr></thead><tbody><tr><td>${cells[1]}</td><td id="state">Fine</td></tr></tbody></table>`;
 const cut = 'width:80px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
 
+const clamped = title => `<p id="note" ${title} style="margin:0;width:120px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2">Underground water runs deep</p>`;
+const icons = left => `<div style="position:relative;height:40px">${['first','second'].map((id,index) => `<button id="${id}" aria-label="${id}" style="position:absolute;top:0;left:${index*left}px;width:32px;height:32px"></button>`).join('')}</div>`;
+const row = padding => `<tr><td style="padding-left:${padding}px">Desk</td><td>Fine</td></tr>`;
+
 const planted = {
   'buttons on each other':{
     bad:buttons(-24),good:buttons(8),
@@ -67,6 +71,38 @@ const planted = {
     bad:`<table style="table-layout:fixed;width:80px"><tr><td id="cell" style="${cut}">Underground water</td></tr></table>`,
     good:`<table style="table-layout:fixed;width:80px"><tr><td id="cell" title="Underground water" style="${cut}">Underground water</td></tr></table>`,
     finding:{check:'text',selector:'#cell',message:/ needs \d+px in 80px: /},
+  },
+  'a title does not excuse text that spills over':{
+    bad:'<div id="note" title="Underground water" style="width:80px;white-space:nowrap;text-overflow:ellipsis">Underground water</div>',
+    good:`<div id="note" title="Underground water" style="${cut}">Underground water</div>`,
+    finding:{check:'text',selector:'#note',message:/horizontally/},
+  },
+  'lines cut off without the whole text at hand':{
+    bad:clamped(''),good:clamped('title="Underground water runs deep"'),
+    finding:{check:'text',selector:'#note',message:/vertically/},
+  },
+  'a wide element beside a wider one that is left out':{
+    bad:'<div data-ui-check-ignore style="width:1900px">Left out</div><div id="wide" style="width:1700px">Wide</div>',
+    good:'<div data-ui-check-ignore style="width:1900px">Left out</div><div id="wide">Wide</div>',
+    finding:{check:'text',selector:'#wide',message:/^Page is /},
+  },
+  'words beyond the left edge':{
+    bad:'<p id="out" style="margin-left:-20px">Words</p>',
+    good:'<p style="position:absolute;left:-999px">Words</p><p>Words</p>',
+    finding:{check:'text',selector:'#out',message:/cut off by 12px at the left edge/},
+  },
+  'words beyond the right edge of a page that reads leftwards':{
+    bad:'<div dir="rtl"><script>document.documentElement.dir = "rtl"</script><p id="out" style="margin-right:-20px">Words</p></div>',
+    good:'<div dir="rtl"><script>document.documentElement.dir = "rtl"</script><p>Words</p></div>',
+    finding:{check:'text',selector:'#out',message:/cut off by 12px at the right edge/},
+  },
+  'icon buttons in one place':{
+    bad:icons(0),good:icons(40),
+    finding:{check:'overlap',selector:'#first',message:/#second by 32 × 32px/},
+  },
+  'one padded cell among many':{
+    bad:`<table>${row(8)}${row(24)}${row(8)}</table>`,good:`<table>${row(8)}${row(8)}${row(8)}</table>`,
+    finding:{check:'alignment',selector:'tbody > tr:nth-child(2) > td:nth-child(1)',message:/ is 16px from tbody > tr:nth-child\(\d\) > td:nth-child\(1\) at /},
   },
   'headers that stand off their column':{
     bad:table('block',['Name','A long description']),good:table('table-row-group',['Name','A long description']),
@@ -128,6 +164,7 @@ test('a label is cut only where the page cuts it',async () => {
   try {
     assert.deepEqual(await pairs('<span style="width:80px;flex:none">Underground water</span>'),['#pair']);
     assert.deepEqual(await pairs('<span style="width:80px;flex:none;overflow:hidden"><i>Underground water</i></span>'),[]);
+    assert.deepEqual(await pairs('<span style="width:80px;flex:none;overflow:hidden;border-right:30px solid;margin-right:-30px">Underground water</span>'),[]);
   } finally { await page.close(); }
 });
 
