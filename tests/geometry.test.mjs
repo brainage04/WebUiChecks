@@ -36,10 +36,9 @@ const cut = 'width:80px;white-space:nowrap;overflow:hidden;text-overflow:ellipsi
 const clamped = title => `<p id="note" ${title} style="margin:0;width:120px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2">Underground water runs deep</p>`;
 const icons = left => `<div style="position:relative;height:40px">${['first','second'].map((id,index) => `<button id="${id}" aria-label="${id}" style="position:absolute;top:0;left:${index*left}px;width:32px;height:32px"></button>`).join('')}</div>`;
 const row = padding => `<tr><td style="padding-left:${padding}px">Desk</td><td>Fine</td></tr>`;
-
 const cover = tag => `<div style="position:relative;width:200px"><p id="under" style="margin:0">Words</p><${tag} id="cover" aria-label="Open" style="position:absolute;inset:0;width:100%"></${tag.split(' ')[0]}></div>`;
-
 const beside = gap => `<div title="Underground water" style="${cut};position:relative;width:160px;padding-right:70px">Underground water${['first','second'].map((id,index) => `<button id="${id}" aria-label="${id}" style="position:absolute;top:0;right:${index*gap}px;width:32px;height:24px"></button>`).join('')}</div>`;
+const pinned = right => `<div id="note" title="Underground water" style="${cut};position:fixed;top:0;right:${right}px;width:160px;padding-right:70px">Underground water</div>`;
 
 const planted = {
   'buttons on each other':{
@@ -104,7 +103,7 @@ const planted = {
     finding:{check:'text',selector:'#note',message:/horizontally/},
   },
   'an ellipsis that an inline block does not get':{
-    bad:`<div id="note" title="Underground water" style="${cut}"><span style="display:inline-block;width:200px">Underground water</span></div>`,
+    bad:`<div id="note" title="Underground water" style="${cut}"><span style="display:inline-block;width:200px;margin-left:8px">Underground water</span></div>`,
     good:`<div id="note" title="See Underground water" style="${cut}">See <span style="display:inline-block;width:200px">Underground water</span></div>`,
     finding:{check:'text',selector:'#note',message:/horizontally/},
   },
@@ -115,6 +114,10 @@ const planted = {
   'icon buttons beside an ellipsis':{
     bad:beside(0),good:beside(34),
     finding:{check:'overlap',selector:'#first',message:/#second by 32 × 24px/},
+  },
+  'a fixed label beyond the edge':{
+    bad:pinned(-90),good:pinned(-70),
+    finding:{check:'text',selector:'#note',message:/cut off by 20px at the right edge/},
   },
   'lines cut off without the whole text at hand':{
     bad:clamped(''),good:clamped('title="Underground water runs deep"'),
