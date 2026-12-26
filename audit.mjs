@@ -154,6 +154,8 @@ export function inspectPage(options) {
     const occupied = [];
     rows.forEach((row, rowIndex) => {
       const cells = [...row.querySelectorAll('th,td,[role="cell"],[role="columnheader"],[role="rowheader"]')].filter(cell => cell.closest(rowSelector) === row && cell.closest(tableSelector) === table);
+      const shown = cells.filter(visible);
+      const isInLine = cell => shown.length === 1 || shown.some(other => other !== cell && rect(cell).top < rect(other).bottom && rect(cell).bottom > rect(other).top);
       let column = 0;
       for (const cell of cells) {
         const columnSpan = Math.max(1, cell.colSpan || Number(cell.getAttribute('aria-colspan')) || 1);
@@ -167,7 +169,7 @@ export function inspectPage(options) {
           for (let index = 0; index < columnSpan; index++) slots.add(column + index);
           occupied[rowIndex + offset] = slots;
         }
-        if (columnSpan === 1 && visible(cell) && !ignored(cell) && !readAloudOnly(cell) && cell.textContent.trim()) {
+        if (columnSpan === 1 && visible(cell) && isInLine(cell) && !ignored(cell) && !readAloudOnly(cell) && cell.textContent.trim()) {
           const list = columns.get(column) ?? [];
           list.push(cell);
           columns.set(column, list);
@@ -175,9 +177,6 @@ export function inspectPage(options) {
         column += columnSpan;
       }
     });
-    // On a phone a table's cells may stand under each other, and then it has no columns to compare.
-    const stacked = rows.map(row => [...row.children].filter(cell => visible(cell) && !readAloudOnly(cell)).map(rect)).filter(boxes => boxes.length > 1);
-    if (stacked.length && stacked.every(([first,second]) => second.top >= first.bottom - options.tolerance)) columns.clear();
     for (const cells of columns.values()) {
       const alignment = cell => {
         const style = getComputedStyle(cell);
