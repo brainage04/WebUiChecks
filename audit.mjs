@@ -22,9 +22,14 @@ export function inspectPage(options) {
     findings.push({check, selector, message, ...(text && {text})});
   };
   const label = element => element.id ? `#${element.id}` : `${element.tagName.toLowerCase()}${element.className && typeof element.className === 'string' ? `.${element.className.trim().split(/\s+/).join('.')}` : ''}`;
-  // https://drafts.csswg.org/css-overflow-3/#text-overflow: a block container cuts its own lines, and those of no block inside it.
-  const cutsOwnLines = element => !/flex|grid/.test(getComputedStyle(element).display)
-    && [...element.querySelectorAll('*')].every(child => !child.textContent.trim() || /^(?:inline|contents|none)/.test(getComputedStyle(child).display));
+  // https://drafts.csswg.org/css-overflow-3/#text-overflow: a block container draws the ellipsis, on its own lines only.
+  const endsInEllipsis = (node, element) => {
+    const style = getComputedStyle(element);
+    if (style.textOverflow !== 'ellipsis' || style.overflowX === 'visible' || /flex|grid/.test(style.display)) return false;
+    let owner = node.parentElement;
+    while (owner !== element && ['inline','contents'].includes(getComputedStyle(owner).display)) owner = owner.parentElement;
+    return owner === element;
+  };
   const tooltip = element => {
     const words = text => text.trim().replace(/\s+/g,' ');
     const described = element.closest('[aria-describedby]');
@@ -70,7 +75,7 @@ export function inspectPage(options) {
       const range = document.createRange();
       if (!forIcon) {
         range.selectNodeContents(node);
-        boxes.push(...[...range.getClientRects()].filter(box => box.width && box.height));
+        boxes.push(...[...range.getClientRects()].filter(box => box.width && box.height).map(box => Object.assign(box,{node})));
         continue;
       }
       range.setStart(node,node.textContent.search(/\S/));
@@ -105,8 +110,8 @@ export function inspectPage(options) {
     if (overflowX || overflowY) {
       const {left,top,right,bottom} = clientBox(element);
       const boxes = textRects(element);
-      if (overflowX && !(style.textOverflow === 'ellipsis' && style.overflowX !== 'visible' && cutsOwnLines(element) && tooltip(element))) {
-        const box = boxes.find(box => box.left < left - options.tolerance || box.right > right + options.tolerance);
+      if (overflowX) {
+        const box = boxes.find(box => (box.left < left - options.tolerance || box.right > right + options.tolerance) && !(endsInEllipsis(box.node,element) && tooltip(element)));
         if (box) add('text', element, `Text overflows horizontally and needs ${element.scrollWidth}px in ${element.clientWidth}px: ${place(box)} leaves ${place({left,top,right,bottom})}. Widen or wrap it, or cut it with an ellipsis and give the whole text in a title`, exact(element));
       }
       if (overflowY && !(style.webkitLineClamp !== 'none' && tooltip(element))) {
@@ -121,7 +126,7 @@ export function inspectPage(options) {
         if (!lines.some(line => box.top < line.bottom && box.bottom > line.top)) lines.push(box);
       }
       if (element.tagName === 'BUTTON' && lines.length > 1) add('text', element, 'Button text wraps');
-      if (lines.length > 1 && style.webkitLineClamp === 'none') {
+      if (lines.length > 1 && !(style.webkitLineClamp !== 'none' && overflowY)) {
         const nodes = [];
         let text = '';
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -349,7 +354,12 @@ export function inspectPage(options) {
       const style = getComputedStyle(current);
       if (style.display !== 'inline' && style.display !== 'contents') {
         const box = clientBox(current);
-        if (style.overflowX !== 'visible') { area.left = Math.max(area.left,box.left); area.right = Math.min(area.right,box.right); }
+        if (style.overflowX !== 'visible') {
+          // An ellipsis ends the text before the padding.
+          const [before,after] = style.textOverflow === 'ellipsis' ? [style.paddingLeft,style.paddingRight].map(parseFloat) : [0,0];
+          area.left = Math.max(area.left,box.left + before);
+          area.right = Math.min(area.right,box.right - after);
+        }
         if (style.overflowY !== 'visible') { area.top = Math.max(area.top,box.top); area.bottom = Math.min(area.bottom,box.bottom); }
       }
       if (style.position === 'fixed') break;
@@ -390,7 +400,6 @@ export function inspectPage(options) {
       const scrolled = holder ? 0 : scrollX;
       const cuts = (isControl ? [whole,...texts] : texts).filter(isLarge).flatMap(box => {
         const left = -box.left - scrolled, right = box.right + scrolled - root.clientWidth, width = box.right - box.left;
-        // The page scrolls to what lies beyond its end edge, unless that is fixed.
         return [{edge:'left',by:left,reachable:isRtl && !holder},{edge:'right',by:right,reachable:!isRtl && !holder}].filter(({by,reachable}) => !reachable && by > options.tolerance && by < width - options.tolerance);
       }).toSorted((a,b) => b.by - a.by);
       if (cuts.length && !ignored(element) && !readAloudOnly(element)) add('text', element, `${exact(element)} at ${place(own)} is cut off by ${px(cuts[0].by)}px at the ${cuts[0].edge} edge of the window, where the page cannot scroll`, exact(element));

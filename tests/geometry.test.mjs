@@ -98,8 +98,17 @@ const planted = {
   },
   'an ellipsis that a flex box does not draw':{
     bad:`<div id="note" title="Underground water" style="${cut};display:flex">Underground water</div>`,
-    good:`<div id="note" title="Underground water" style="${cut};position:relative">Underground water<i style="position:absolute;display:block;right:0;width:4px;height:4px"></i></div>`,
+    good:`<div id="note" title="Underground water water" style="${cut};width:120px;padding-right:50px;position:relative">Underground water <i style="position:absolute;right:0;top:0">water</i></div>`,
     finding:{check:'text',selector:'#note',message:/horizontally/},
+  },
+  'an ellipsis that an inline block does not get':{
+    bad:`<div id="note" title="Underground water" style="${cut}"><span style="display:inline-block;width:200px">Underground water</span></div>`,
+    good:`<div id="note" title="Underground water" style="${cut}"><span>Underground water</span></div>`,
+    finding:{check:'text',selector:'#note',message:/horizontally/},
+  },
+  'a last word alone under a clamp that cuts nothing':{
+    bad:clamped('').replace('clamp:2','clamp:3'),good:clamped('').replace('clamp:2','clamp:3').replace('width:120px','width:200px'),
+    finding:{check:'text',selector:'#note',message:/orphan/},
   },
   'lines cut off without the whole text at hand':{
     bad:clamped(''),good:clamped('title="Underground water runs deep"'),
