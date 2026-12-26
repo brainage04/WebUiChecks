@@ -206,6 +206,15 @@ test('a control is found again after a link before it gets its address',async ()
   assert.deepEqual(await findings('/late'),[]);
 });
 
+test('short values beside each other below their row title are no wide columns',async () => {
+  const row = name => `<tr><td>${name}</td><td>Yes</td><td>No</td></tr>`;
+  const table = style => wrap(`<table style="width:600px">${row('Sodium')}${row('Lithium')}</table>`,`td{padding:0}${style}`);
+  pages.set('/wrapped-row',table('table,tbody{display:block}tr{display:grid;grid-template-columns:1fr 1fr}td:first-child{grid-column:1/-1}'));
+  pages.set('/wide-columns',table('table{table-layout:fixed}'));
+  assert.deepEqual(await findings('/wrapped-row'),[]);
+  assert.ok((await findings('/wide-columns')).some(finding => finding.message === 'Column gives most of its width to empty space'));
+});
+
 test('one browser context audits two sites in turn',async () => {
   const size = 'style="display:inline-block;width:80px;height:44px"';
   const site = createServer((request,response) => { response.setHeader('content-type','text/html'); response.end(wrap(`<a ${size} href="#here">Here</a>`)); });
