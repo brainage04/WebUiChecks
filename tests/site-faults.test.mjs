@@ -65,6 +65,7 @@ const clean = {
   'a sticky header stays put when a control scrolls the page': wrap('<header style="position:sticky;top:0;height:44px">Site</header><p style="margin-bottom:3000px">Above</p><button id="top" style="width:80px;height:44px;padding:0;border:0" onclick="scrollTo(0,0)">Top</button>'),
   'a colour is read after its transition': wrap('<button id="theme" class="on" style="width:80px;height:44px;padding:0;border:0" onclick="document.body.classList.toggle(\'dark\')">Theme</button><p>Words to read</p>','body,button,p{transition:color 280ms ease-out,background-color 280ms ease-out;transition-delay:250ms}.dark,.dark *{background:#111;color:#eee}'),
   'a link in a sentence keeps the height of its line': wrap('<p>The clip is from <a href="#more">a long livestream title</a> on his page.</p>'),
+  'two last words that cannot share the line of a narrow block': wrap('<h1 style="font-size:40px">\n<span style="display:block;width:200px">Terminal style websites</span>\n</h1>'),
   'two last words that cannot share a line': wrap('<h1 style="font-size:40px">Terminal style websites</h1>'),
 };
 
@@ -140,6 +141,9 @@ test('a page with its own test is not checked again through a link',async () => 
   pages.set('/links',wrap(`<a style="display:inline-block;width:80px;height:44px" href="${bad}">Page</a>`));
   assert.deepEqual(await findings('/links',640,['/links',bad]),[]);
   assert.ok((await findings('/links',640,['/links'])).some(finding => finding.check === 'blank-space'),'A page without its own test is still checked');
+  pages.set('/filtered',wrap(`<a style="display:inline-block;width:80px;height:44px" href="${bad}?only=new">Page</a>`));
+  pages.set(`${bad}?only=new`,pages.get(bad));
+  assert.ok((await findings('/filtered',640,['/filtered',bad])).some(finding => finding.check === 'blank-space'),'A page with a query is not the page that has its own test');
 });
 
 test('a disclosure that moves what stands above it still fails',async () => {
@@ -191,6 +195,8 @@ test('focus goes card by card, and going back up inside one column fails',async 
     } finally { await page.close(); }
   };
   assert.deepEqual(await order('/cards'),[]);
+  pages.set('/cards-rtl',pages.get('/cards').replace('<div ','<div dir="rtl" '));
+  assert.deepEqual(await order('/cards-rtl'),[]);
   assert.deepEqual(await order('/backwards'),['#upper']);
 });
 
