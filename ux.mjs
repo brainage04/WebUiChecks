@@ -29,14 +29,17 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
     const range = document.createRange();
     range.setStart(node,node.data.length-node.data.trimStart().length);
     range.setEnd(node,node.data.trimEnd().length);
-    const fragments = [...range.getClientRects()], edgeBox = fragments.at(edge), clip = rect(node.parentElement);
+    const fragments = [...range.getClientRects()], edgeBox = fragments.at(edge);
     if (!edgeBox) return;
     const line = fragments.filter(box => box.top < edgeBox.bottom && edgeBox.top < box.bottom);
-    return {
-      left:Math.max(Math.min(...line.map(box => box.left)),clip.left),
-      right:Math.min(Math.max(...line.map(box => box.right)),clip.right),
-      top:edgeBox.top,bottom:edgeBox.bottom,
-    };
+    let left = Math.min(...line.map(box => box.left)), right = Math.max(...line.map(box => box.right));
+    for (let owner = node.parentElement; owner; owner = owner.parentElement) {
+      const style = getComputedStyle(owner);
+      if (style.overflowX === 'visible' || ['inline','contents'].includes(style.display)) continue;
+      left = Math.max(left,rect(owner).left);
+      right = Math.min(right,rect(owner).right);
+    }
+    return {left,right,top:edgeBox.top,bottom:edgeBox.bottom};
   };
   const pair = el => {
     const value = el.lastElementChild, nodes = [];

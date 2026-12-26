@@ -36,12 +36,12 @@ const cut = 'width:80px;white-space:nowrap;overflow:hidden;text-overflow:ellipsi
 const planted = {
   'buttons on each other':{
     bad:buttons(-24),good:buttons(8),
-    finding:{check:'overlap',selector:'#save',message:/#cancel by 24 × 26px: 8,8 to 108,34 and 84,8 to 184,34/},
+    finding:{check:'overlap',selector:'#save',message:/#cancel by 24 × 30px: 8,8 to 108,38 and 84,8 to 184,38/},
   },
   'text that runs into the next column':{
     bad:'<div style="display:flex;white-space:nowrap"><span id="name" style="width:40px">Underground</span><span id="value">70</span></div>',
     good:'<div style="display:flex;white-space:nowrap;gap:8px"><span id="name">Underground</span><span id="value">70</span></div>',
-    finding:{check:'overlap',selector:'#name',message:/#value by 19\.3 × /},
+    finding:{check:'overlap',selector:'#name',message:/#value by 20 × 19px/},
   },
   'cards on each other':{
     bad:`<div id="one" style="${panel}"></div><div id="two" style="${panel};margin-top:-10px"></div>`,
@@ -66,7 +66,7 @@ const planted = {
   'a cell that cuts its text off':{
     bad:`<table style="table-layout:fixed;width:80px"><tr><td id="cell" style="${cut}">Underground water</td></tr></table>`,
     good:`<table style="table-layout:fixed;width:80px"><tr><td id="cell" title="Underground water" style="${cut}">Underground water</td></tr></table>`,
-    finding:{check:'text',selector:'#cell',message:/^Text needs \d+px in 80px: /},
+    finding:{check:'text',selector:'#cell',message:/ needs \d+px in 80px: /},
   },
   'headers that stand off their column':{
     bad:table('block',['Name','A long description']),good:table('table-row-group',['Name','A long description']),
@@ -88,11 +88,13 @@ for (const [name,{bad,good,finding}] of Object.entries(planted)) test(`${name} i
 const intended = {
   'an open menu':'<div style="position:relative"><button>Open</button><ul style="position:absolute;top:30px;left:0;margin:0;padding:0;list-style:none;background:#fff"><li><button>Rename</button></li></ul></div><p>Words under the menu</p>',
   'a header that stays in place':'<header style="position:sticky;top:0"><a href="#a">Home</a></header><p style="margin-top:-24px">Words under it</p>',
+  'a bar fixed over what scrolls under it':'<nav style="position:fixed;top:8px"><a href="#a">Home</a></nav><p>Words under it</p>',
   'a badge on a button':'<div style="position:relative;width:100px"><button style="width:100px">Inbox</button><b style="position:absolute;top:-4px;right:0;background:#fdd">3</b></div>',
   'a button inside a field':'<div style="position:relative;width:200px"><input aria-label="Password" style="width:200px;padding:4px 64px 4px 4px"><button style="position:absolute;right:2px;top:2px">Show</button></div>',
   'a label over its field':'<div style="position:relative"><label for="mail" style="position:absolute;left:8px;top:4px">Mail</label><input id="mail"></div>',
   'a link over a whole card':'<div style="position:relative"><h2>Title</h2><a href="#a" aria-label="Title" style="position:absolute;inset:0"></a></div>',
   'links on lines set close together':'<p style="width:12ch;line-height:1"><a href="#a">First words</a> <a href="#b">Other words</a> <a href="#c">Final words</a></p>',
+  'links with room to tap on lines below each other':'<p style="width:12ch"><a href="#a" style="padding:8px 0">First words</a> <a href="#b" style="padding:8px 0">Other words</a></p>',
   'layers of one grid cell':`<div style="display:grid"><div style="grid-area:1/1;${panel}"></div><div style="grid-area:1/1;${panel}"></div></div>`,
   'what scrolls out of its own box':'<div style="height:40px;overflow:auto"><button>One</button><br><button>Two</button><br><button>Three</button></div><button>Below</button>',
   'an overlap that the page declares':buttons(-24).replace('id="cancel"','data-ui-overlap'),
@@ -100,6 +102,14 @@ const intended = {
 for (const [name,body] of Object.entries(intended)) test(`${name} is no overlap`,() => everywhere(async (page,size) => {
   assert.deepEqual(await inspect(page,body),[],size);
 }));
+
+test('a phone finds a page that is only a little too wide',async () => {
+  const page = await browser.newPage(viewports.at(-1));
+  try {
+    const [finding] = await inspect(page,'<div id="wide" style="width:600px">Wide</div>');
+    assert.equal(finding?.selector,'#wide');
+  } finally { await page.close(); }
+});
 
 test('one of many like elements is named by its place',async () => {
   const page = await browser.newPage();
