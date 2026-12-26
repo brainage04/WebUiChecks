@@ -157,7 +157,8 @@ export function inspectPage(options) {
     rows.forEach((row, rowIndex) => {
       const cells = [...row.querySelectorAll('th,td,[role="cell"],[role="columnheader"],[role="rowheader"]')].filter(cell => cell.closest(rowSelector) === row && cell.closest(tableSelector) === table);
       const shown = cells.filter(visible);
-      if (shown.some(cell => rect(cell).top >= rect(shown[0]).bottom - options.tolerance)) shown.forEach(cell => wrapped.add(cell));
+      const boxes = shown.filter(cell => !ignored(cell) && !readAloudOnly(cell)).map(rect).filter(box => box.height > options.tolerance);
+      if (Math.max(...boxes.map(box => box.top)) >= Math.min(...boxes.map(box => box.bottom)) - options.tolerance) shown.forEach(cell => wrapped.add(cell));
       const isInLine = cell => shown.length === 1 || shown.some(other => other !== cell && rect(cell).top < rect(other).bottom && rect(cell).bottom > rect(other).top);
       let column = 0;
       for (const cell of cells) {
