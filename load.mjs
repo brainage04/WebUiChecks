@@ -78,6 +78,8 @@ export async function auditLoad(page, {baseURL, route, setup, load, audit}, resu
   await page.waitForTimeout(options.settleMs);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const entries = await page.evaluate(() => window.__uiLoadShifts);
+  // The slow network is for the page's own load. Getting it ready for the static checks has the real speed.
+  await session.send('Network.emulateNetworkConditions', {offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1});
   await setup?.(page, route);
   const total = entries.reduce((sum, entry) => sum + entry.value, 0);
   const worst = sessionWindowShift(entries);

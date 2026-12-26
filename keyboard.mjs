@@ -59,17 +59,21 @@ export function readFocus() {
   if (!active || active === document.body || active === document.documentElement) return {body: true};
   const rect = active.getBoundingClientRect();
   const visible = getComputedStyle(active).visibility !== 'hidden' && rect.width >= 1 && rect.height >= 1;
+  // A hidden input shows its focus on its label.
+  const name = rect.width <= 1 && rect.height <= 1 ? active.labels?.[0]?.getBoundingClientRect() : undefined;
+  const shown = name ?? rect;
   const centerX = Math.min(Math.max(rect.left + rect.width / 2, 0), innerWidth - 1);
   const centerY = Math.min(Math.max(rect.top + rect.height / 2, 0), innerHeight - 1);
   const top = document.elementFromPoint(centerX, centerY);
+  const covered = !!top && top !== active && !active.contains(top) && !top.contains(active) && ![...active.labels ?? []].some(name => name.contains(top));
   const label = active.id ? `#${active.id}` : `${active.tagName.toLowerCase()}${active.className && typeof active.className === 'string' ? `.${active.className.trim().split(/\s+/).join('.')}` : ''}`;
   return {
     body: false, key: active.getAttribute('data-ui-kbd'), selector: label, tag: active.tagName.toLowerCase(),
-    rect: {x: rect.x, y: rect.y, width: rect.width, height: rect.height},
+    rect: {x: shown.x, y: shown.y, width: shown.width, height: shown.height},
     visible, viewport: {width: innerWidth, height: innerHeight},
     inViewport: rect.bottom > 0 && rect.right > 0 && rect.top < innerHeight && rect.left < innerWidth,
-    obscured: !!top && top !== active && !active.contains(top) && !top.contains(active),
-    obscuredBy: top && top !== active && !active.contains(top) && !top.contains(active) ? (top.id ? `#${top.id}` : top.tagName.toLowerCase()) : undefined,
+    obscured: covered,
+    obscuredBy: covered ? (top.id ? `#${top.id}` : top.tagName.toLowerCase()) : undefined,
   };
 }
 
@@ -89,6 +93,19 @@ function clipAround(state, padding) {
   const right = Math.min(state.viewport.width, Math.ceil(state.rect.x + state.rect.width + padding));
   const bottom = Math.min(state.viewport.height, Math.ceil(state.rect.y + state.rect.height + padding));
   return {x, y, width: Math.max(1, right - x), height: Math.max(1, bottom - y)};
+}
+
+// Cards that stand side by side are read one after the other, so focus goes back up into the next one.
+function nextColumn(page, from, to, rtl) {
+  return page.evaluate(([from, to, rtl]) => {
+    const last = document.querySelector(`[data-ui-kbd="${from}"]`), next = document.querySelector(`[data-ui-kbd="${to}"]`);
+    if (!last || !next) return false;
+    let common = last;
+    while (!common.contains(next)) common = common.parentElement;
+    const block = element => [...common.children].find(child => child.contains(element));
+    const a = block(last)?.getBoundingClientRect(), b = block(next)?.getBoundingClientRect();
+    return !!a && !!b && (rtl ? b.right <= a.left : b.left >= a.right) && b.top < a.bottom && b.bottom > a.top;
+  }, [from, to, rtl]);
 }
 
 export async function auditKeyboard(page, {baseURL, route, setup, keyboard, ux = false, result}) {
@@ -118,9 +135,12 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, ux =
   for (let press = 0; press < limit + lost; press++) {
     await page.keyboard.press('Tab');
     let state = await page.evaluate(readFocus);
-    for (let wait = 0; wait < options.scrollSettleChecks && !state.body && (!state.visible || !state.inViewport); wait++) {
+    // Tab can start a smooth scroll, and a control that is still moving is not where it was read.
+    for (let wait = 0; wait < options.scrollSettleChecks && !state.body; wait++) {
+      const before = state;
       await page.waitForTimeout(options.scrollSettleMs);
       state = await page.evaluate(readFocus);
+      if (state.body || state.visible && state.inViewport && state.key === before.key && state.rect.x === before.rect.x && state.rect.y === before.rect.y) break;
     }
     if (state.body && inheritedFocus && !seen.size) {
       inheritedFocus = false;
@@ -160,7 +180,8 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, ux =
     const target = page.locator(`[${marker}="${state.key}"]`);
     if (ux) {
       const stop = await target.evaluate(el => {
-        const box = el.getBoundingClientRect();
+        // A link that wraps starts on its first line, and its bounding box starts at the next line's left edge.
+        const box = el.getClientRects()[0] ?? el.getBoundingClientRect();
         const tips = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean)
           .map(id => document.getElementById(id)).filter(node => node?.matches('[role="tooltip"]'));
         return {x:box.left+scrollX,y:box.top+scrollY,width:box.width,height:box.height,
@@ -171,9 +192,9 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, ux =
       const last = positions.at(-1);
       if (last && !last.fixed && !stop.fixed && last.rtl === stop.rtl) {
         const backwards = stop.rtl ? stop.x >= last.x+last.width : stop.x+stop.width <= last.x;
-        if (stop.y+stop.height <= last.y || (backwards && stop.y < last.y+last.height)) findings.push({check:'focus-order',selector:state.selector,message:`Tab moves backwards from ${last.selector}`});
+        if ((stop.y+stop.height <= last.y && !await nextColumn(page,last.key,state.key,stop.rtl)) || (backwards && stop.y < last.y+last.height)) findings.push({check:'focus-order',selector:state.selector,message:`Tab moves backwards from ${last.selector}`});
       }
-      positions.push({selector:state.selector,...stop});
+      positions.push({selector:state.selector,key:state.key,...stop});
       if (stop.missingTip) findings.push({check:'tooltip',selector:state.selector,message:'Described tooltip is hidden on keyboard focus'});
     }
     await target.evaluate(element => element.blur());

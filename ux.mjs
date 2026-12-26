@@ -15,7 +15,11 @@ export async function auditUx(page, {touch = false, tolerance = defaults.toleran
 function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pairGapSpaces,hiddenSize}) {
   const findings = [], excluded = [], roles = new Map(), categories = new Map(), legends = new Map(), geometry = new Map();
   const label = el => el.id ? `#${CSS.escape(el.id)}` : el.localName + [...el.classList].map(name => `.${CSS.escape(name)}`).join('');
-  const add = (check,el,message) => findings.push({check,selector:label(el),message});
+  const excerptLength = 60;
+  const add = (check,el,message) => {
+    const excerpt = (el.innerText ?? '').trim().replace(/\s+/g,' ').slice(0,excerptLength);
+    findings.push({check,selector:label(el),message,...(excerpt && {text:excerpt})});
+  };
   const visible = el => !el.closest('[data-ui-check-ignore]') && el.checkVisibility({opacityProperty:true,visibilityProperty:true}) && el.getClientRects().length;
   const rect = el => el.getBoundingClientRect();
   const differs = (a,b) => Math.abs(a-b) > tolerance;
@@ -76,8 +80,20 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
     const alpha = top[3];
     return alpha === 1 ? top : [0,1,2].map(i => top[i]*alpha+base[i]*(1-alpha));
   }
+  // A picture laid under the text is its background, and only its pixels tell the contrast.
+  function besidePicture(node,box) {
+    for (const other of node.parentElement?.children ?? []) {
+      if (other === node || !['absolute','fixed'].includes(getComputedStyle(other).position)) continue;
+      for (const media of [other,...other.querySelectorAll('img,video,canvas')]) {
+        if (!media.matches('img,video,canvas') || !media.checkVisibility({opacityProperty:true,visibilityProperty:true})) continue;
+        const b = rect(media);
+        if (b.width && b.height && b.top < box.bottom && b.bottom > box.top && b.left < box.right && b.right > box.left) return true;
+      }
+    }
+    return false;
+  }
   function contrast(el,color,minimum) {
-    const layers = [];
+    const box = rect(el), layers = [];
     let base;
     for (let node = el; node; node = node.parentElement) {
       const style = getComputedStyle(node);
@@ -87,6 +103,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
       const layer = rgba(style.backgroundColor);
       if (layer[3] === 1) base = layer;
       else if (layer[3]) layers.push(layer);
+      if (!base && besidePicture(node,box)) return false;
     }
     if (!base && getComputedStyle(document.documentElement).colorScheme !== 'normal') return false;
     base ??= rgba('white');
@@ -267,7 +284,9 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
   const contentCard = `:is(${cardComponent}):not(.control-card,.stat-card)`;
   const gridCards = new Set(), peers = new Set();
   function cardGrid(el,style) {
-    const items = children(el).filter(item => item.matches(cardSelector) && !['absolute','fixed'].includes(getComputedStyle(item).position));
+    // A card that has not faded in yet still shapes its row.
+    const laidOut = [...el.children].filter(item => item.getClientRects().length && item.matches(cardSelector) && !['absolute','fixed'].includes(getComputedStyle(item).position));
+    const items = laidOut.filter(visible);
     if (!items.length) return;
     const {rowGap,columnGap} = style;
     if (rowGap !== columnGap) add('card-gap',el,`Row gap ${rowGap}, column gap ${columnGap}`);
@@ -280,7 +299,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
     for (const card of cards) {
       const {item,box} = card;
       gridCards.add(item);
-      if (cards.length > 1) peers.add(item);
+      if (laidOut.length > 1) peers.add(item);
       if (card.content && differs(box.height,tallest)) add('card-height',item,`Height ${box.height}px vs tallest card ${tallest}px`);
       if (!first || box.top >= first.box.bottom) {
         first = card;
@@ -331,6 +350,32 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
     const slack = box.height-(bottom-top)-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom)
       -parseFloat(style.borderTopWidth)-parseFloat(style.borderBottomWidth);
     if (slack > tolerance) add('card-height',el,`Card has ${slack}px of extra height`);
+  }
+  // WCAG 2.2 success criteria 2.5.5 and 2.5.8 exempt a target in a sentence: the line height sets its size.
+  function inSentence(el,style) {
+    if (!el.matches('a[href]') || style.display !== 'inline') return false;
+    const flow = element => {
+      let block = element;
+      while (getComputedStyle(block).display === 'inline') block = block.parentElement;
+      return block;
+    };
+    const block = flow(el.parentElement);
+    const walker = document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const {data,parentElement:owner} = walker.currentNode;
+      if (/[\p{L}\p{N}]/u.test(data) && !owner.closest('a,button') && flow(owner) === block && visible(owner)) return true;
+    }
+    return false;
+  }
+  function blank(el,style,box) {
+    if (box.height <= tolerance || box.width <= tolerance || ['absolute','fixed'].includes(style.position) || el.closest('[aria-hidden="true"]')) return;
+    const covers = other => { const b = rect(other); return other !== el && b.height && b.top < box.bottom && b.bottom > box.top && b.left < box.right && b.right > box.left; };
+    if ([...el.parentElement.children].some(covers)) return;
+    const drawn = ['','::before','::after'].some(part => {
+      const own = part ? getComputedStyle(el,part) : style;
+      return (part && own.content !== 'none') || own.backgroundImage !== 'none' || rgba(own.backgroundColor)[3] || own.boxShadow !== 'none' || ['Top','Right','Bottom','Left'].some(side => parseFloat(own[`border${side}Width`]));
+    });
+    if (!drawn) add('blank-space',el,`Empty element takes ${box.height}px of height`);
   }
   function target(el,box) {
     const input = el.querySelector('input:is([type="checkbox"],[type="radio"])');
@@ -472,7 +517,9 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
     if (isComponent) component(el,style,box);
     if (isComponent || el.matches('[data-ui-insets],.card,.panel,[class$="-card"],[class*="-card "],[class$="-panel"],[class*="-panel "],[role="group"],[role="toolbar"],.button-group,.field-group')) frame(el,style,box);
     if (gridCards.has(el) || el.matches('.card,.player-copy,[data-ui-center]')) card(el,style,box);
+    if (!el.childElementCount && !el.textContent.trim() && el.matches('p,div,span,small,output')) blank(el,style,box);
     if (el.matches('summary,label:has(input:is([type="checkbox"],[type="radio"]))')) target(el,box);
+    if (!isComponent && !el.hasAttribute('data-ui-spacing') && el.matches('button[class],[role="button"][class],a[class*="button"]')) axisSpacing(el,style,'padding');
     if (isComponent || el.hasAttribute('data-ui-spacing')) {
       axisSpacing(el,style,'padding');
       axisSpacing(el,style,'margin');
@@ -508,7 +555,7 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
       const dx = content.left+content.width/2-box.left-box.width/2, dy = content.top+content.height/2-box.top-box.height/2;
       if (content.width && (differs(dx,0) || differs(dy,0))) add('centering',el,`Label centre offset ${dx}px, ${dy}px`);
     }
-    if (touch && el.matches('a[href],button,input,textarea,select,summary,[role="button"],[role="link"],[role="checkbox"],[role="switch"],[role="tab"],[role="option"],[role="menuitem"],[tabindex]:not([tabindex^="-"])') && !el.matches(':disabled,[aria-disabled="true"]')) {
+    if (touch && el.matches('a[href],button,input,textarea,select,summary,[role="button"],[role="link"],[role="checkbox"],[role="switch"],[role="tab"],[role="option"],[role="menuitem"],[tabindex]:not([tabindex^="-"])') && !el.matches(':disabled,[aria-disabled="true"]') && !inSentence(el,style)) {
       const boxes = [box,...Array.from(el.labels ?? []).filter(visible).map(rect)];
       if (boxes.every(b => b.width < minimumTarget || b.height < minimumTarget)) add('target',el,`Target ${box.width}x${box.height}px is below ${minimumTarget}x${minimumTarget}px`);
     }
@@ -530,6 +577,8 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
         while (walker.nextNode()) {
           const node = walker.currentNode;
           if (!node.textContent.trim() || node.parentElement.closest('select') || !visible(node.parentElement)) continue;
+          const own = rect(node.parentElement);
+          if (own.width <= hiddenSize && own.height <= hiddenSize) continue;
           range.selectNodeContents(node);
           const bounds = range.getBoundingClientRect();
           if (bounds.width > hiddenSize && bounds.height > hiddenSize && bounds.bottom > box.top && bounds.top < box.bottom) {
@@ -539,7 +588,9 @@ function inspectUx({touch,tolerance,componentSelector,reference,minimumTarget,pa
         }
       }
       pixel.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      pixel.letterSpacing = style.letterSpacing;
       const width = Math.max(0,...Array.from(el.options,option => pixel.measureText(option.label).width));
+      pixel.letterSpacing = '0px';
       const available = el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
       if (width > available+tolerance) add('dropdown',el,`Longest option needs ${width.toFixed(1)}px in ${available}px`);
     }

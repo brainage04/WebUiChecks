@@ -4,7 +4,7 @@ A framework-agnostic Playwright kit for local or CI dev servers. It writes local
 
 ## Install
 
-Install `@playwright/test` and this private Git dependency in your app's development dependencies:
+Install `@playwright/test` and this Git dependency in your app's development dependencies:
 
 ```sh
 npm install --save-dev @playwright/test git+https://github.com/brainage04/WebUiChecks.git
@@ -31,6 +31,24 @@ CHROMIUM_PATH="$(command -v chromium)" npx playwright test tests/ui.spec.mjs --w
 
 Run the same command in CI after starting the test server. Preserve `test-results/ui-checks` as a private job artifact. This repo's fixture CI demonstrates a system Chromium installation. Playwright's browser download is unnecessary when `executablePath` names a compatible Chromium.
 
+## Static sites
+
+A site that builds to `dist` and has a `preview` script needs two files. `playwright.config.ts` serves the built site:
+
+```ts
+export { default } from '@brainage04/web-ui-checks/static-site';
+```
+
+`tests/site.ui.ts` registers every check, with `ux: true`, on every built page. Pages that only redirect are left out:
+
+```ts
+import { checkStaticSite } from '@brainage04/web-ui-checks/static-site';
+
+checkStaticSite();
+```
+
+Build the site, then run `CHROMIUM_PATH="$(command -v chromium)" npx playwright test`. `checkStaticSite` takes `interactions`, `expectedChanges`, `setup` and `directory` (default `dist`). `builtRoutes(directory)` returns the same list of pages for a config of your own.
+
 ## Checks
 
 | Complaint | Check | Configuration |
@@ -41,7 +59,7 @@ Run the same command in CI after starting the test server. Preserve `test-result
 | Spacing | Like component groups share padding, title offsets and title-to-content gaps. Icons have space from adjacent labels, including wrapped icons and labels | `componentSelector`, `minimumIconGap` |
 | Component layout | With `ux: true`, the kit compares padding and margins across axes on components and elements marked `data-ui-spacing`. It skips automatic margins and one-sided spacing. | `componentSelector`, `tolerance` |
 | Label and value | With `ux: true`, a label and value on one line of a `data-ui-pair` element are at least three of the label's word spaces apart. A value that wraps below its label passes. | `pairGapSpaces` |
-| Touch size | With `ux: true`, the control or an associated label must measure at least 44 CSS pixels on both axes. This check applies even when no other target is nearby. | `uxTargetMinimum` |
+| Touch size | With `ux: true`, the control or an associated label must measure at least 44 CSS pixels on both axes. This check applies even when no other target is nearby. A link inside a sentence is exempt, as in WCAG 2.2 criterion 2.5.5. | `uxTargetMinimum` |
 | Text | Horizontal overflow, clipped vertical content, multiline buttons and single-word final lines fail | `tolerance` |
 | Touch targets | In touch geometries, controls smaller than `touchTargetMinimum` CSS pixels (WCAG 2.2 criterion 2.5.8, 24) fail when another target lies within a 24 px circle around them. Inline links inside text are exempt | `touchTargetMinimum` |
 | Load shift | Every route loads on the DevTools 3G preset with the cache disabled, at desktop and phone size. Cumulative Layout Shift above `load.shiftThreshold` (0.1) fails and names the moved elements | `load` |
@@ -107,7 +125,7 @@ interactions: {
 contextOptions: {storageState: 'tests/auth.json'},
 ```
 
-Custom scenarios must use real page controls. `setup: async (page, route) => { ... }` runs after each route load and before discovery, for opening a dialog or preparing a form. Add scenarios for controls revealed by dialogs and menus, server validation, successful submissions, and business-specific states. Generic fill data does not guarantee each app's validation or submit branch executes. Color and file inputs require a suitable custom/upload interaction. Increase `observationMs` to cover the app's longest loading state.
+A control that opens a modal dialog is pressed again after Escape closes the dialog. Custom scenarios must use real page controls. `setup: async (page, route) => { ... }` runs after each route load and before discovery, for opening a dialog or preparing a form. Add scenarios for controls revealed by dialogs and menus, server validation, successful submissions, and business-specific states. Generic fill data does not guarantee each app's validation or submit branch executes. Color and file inputs require a suitable custom/upload interaction. Increase `observationMs` to cover the app's longest loading state.
 
 Mark repeated components with `data-ui-component="card"`. The same name establishes the spacing group. `errorSelector` must include the app's errors when it does not use alert/invalid semantics or `.error`. A newly visible error or changed error text is checked. A distant error is accepted when fully visible, as required by the proximity-or-viewport contract. Numeric columns default to right alignment, including their headers. A cell's `data-ui-align` declares an intentional column alignment. Wasted-width and orphan-word rules are heuristics. Configure thresholds to the app's design contract rather than silently accepting findings.
 
@@ -117,11 +135,11 @@ Mark a line that shows a name and a value as two columns with `data-ui-pair`. It
 
 Use `data-ui-row` for controls that share a height and gap, `data-ui-column` for items that share edges and `data-ui-grid="2:1"` for a grid whose first column should be twice as wide as its second. Leave the grid value empty to check wrapping alone.
 
-An element subtree with `data-ui-check-ignore` is excluded. Use this only for a documented intentional exception, such as an animated media surface, never to hide a failing control. For intentional disclosure, set `expectedChanges: ['#details', '#following']` on its interaction. Only those directly matching elements lose geometry checks. Other anchors, control actions and static audits remain active. Navigation and replaced controls restart from the source route for the next repetition, recorded in `resets`. Identical DOM replacement does not fail solely because node identity changes. Audit destination routes separately. Shadow DOM and cross-origin frames need app-owned scenarios.
+An element subtree with `data-ui-check-ignore` is excluded. Use this only for a documented intentional exception, such as an animated media surface, never to hide a failing control. For intentional disclosure, set `expectedChanges: ['#details', '#following']` on its interaction. Only those directly matching elements lose geometry checks. A top-level `expectedChanges` list names elements that change by themselves, such as a progress message. An entry `{controls: '#amount', changes: ['.rows *']}` in it allows those changes only for the controls its selector matches. A `summary` needs no entry: its `details`, the elements around it and what follows may grow or move down, and nothing else may. Other anchors, control actions and static audits remain active. Navigation and replaced controls restart from the source route for the next repetition, recorded in `resets`. Identical DOM replacement does not fail solely because node identity changes. A link to another site gets an empty answer, so the kit never loads that site. A link to a page in `routes` is followed once and its page is checked by its own test. Audit other destination routes separately. Shadow DOM and cross-origin frames need app-owned scenarios.
 
 ## Timeouts and reports
 
-Generated tests start with at least 30 seconds. After discovery, the timeout adds 1 second of overhead plus all configured observation waits per control, up to 10 minutes. Set `timeoutMs` for an explicit app budget. Automatic actions have a 5-second Playwright timeout. The named policy lives in `index.mjs`.
+Generated tests start with at least 60 seconds, which covers a cold browser start on a CI runner. After discovery, the timeout adds 4 seconds of overhead, the page's own load time with its `setup`, and all configured observation waits per control, up to 10 minutes. Set `timeoutMs` for an explicit app budget. Automatic actions have a 5-second Playwright timeout. The named policy lives in `index.mjs`.
 
 Each generated test writes `result.json` even when an action, context setup or screenshot fails. Action failures retain partial findings. Screenshot failures have a separate `screenshotError` field. A successful capture writes `page.png`. Browser cleanup covers context and setup failures.
 

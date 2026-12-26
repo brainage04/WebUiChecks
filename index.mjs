@@ -10,6 +10,7 @@ export {auditUx};
 export {auditPointer} from './ux.mjs';
 export {network3G, sessionWindowShift} from './load.mjs';
 export {keyboardDefaults} from './keyboard.mjs';
+export {builtRoutes} from './routes.mjs';
 export {findSettingsControls,expectNoSettingsControls} from './settings-placement.mjs';
 
 export function pairSheet(candidates) {
@@ -37,7 +38,8 @@ export const defaultMatrix = Object.freeze([
 ]);
 const controlSelector = 'button,input:not([type="hidden"]),select,textarea,a[href],summary,[role="button"],[contenteditable="true"]';
 const observations = new WeakMap();
-export const timeoutPolicy = Object.freeze({baseMs:30_000, actionMs:5_000, perControlOverheadMs:1_000, maximumMs:600_000, loadMs:180_000, keyboardMs:180_000, screenshotMs:30_000});
+const activeMarker = 'data-ui-check-active';
+export const timeoutPolicy = Object.freeze({baseMs:60_000, actionMs:5_000, perControlOverheadMs:4_000, maximumMs:600_000, loadMs:180_000, keyboardMs:180_000, screenshotMs:30_000});
 
 export async function auditRoute(page, config) {
   const result = {findings:[],resets:[],excluded:[],controls:0};
@@ -53,6 +55,43 @@ export async function auditRoute(page, config) {
   }
 }
 
+// A page may show content only once it scrolls into view, and that content is invisible to the checks until then.
+async function showAll(page) {
+  await page.evaluate(async () => {
+    const frame = () => new Promise(requestAnimationFrame);
+    const start = scrollY, step = innerHeight/2;
+    for (let top = step; top < document.documentElement.scrollHeight; top += step) {
+      scrollTo({top,behavior:'instant'});
+      await frame();
+      await frame();
+    }
+    scrollTo({top:start,behavior:'instant'});
+    await frame();
+  });
+  await settle(page);
+}
+
+// Colours and positions halfway through a transition belong to neither state.
+async function settle(page, {skip = false} = {}) {
+  await page.evaluate(async skip => {
+    // What just scrolled into view starts its animation within two frames.
+    // A page behind another tab gets no frames, and a busy runner takes hundreds of milliseconds for one.
+    const longestFrameMs = 1000;
+    for (let frame = 0; frame < 2; frame++) await new Promise(resolve => { requestAnimationFrame(resolve); setTimeout(resolve,longestFrameMs); });
+    await Promise.all(document.getAnimations()
+      .filter(animation => animation.playState === 'running' && animation.timeline === document.timeline && Number.isFinite(animation.effect.getComputedTiming().endTime))
+      .map(animation => {
+        if (skip) animation.finish();
+        return animation.finished.catch(() => undefined);
+      }));
+  },skip);
+}
+
+function insideFrame(request) {
+  try { return !!request.frame().parentFrame(); }
+  catch { return false; } // Playwright throws for a new tab's first request, which comes before its frame exists.
+}
+
 async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered, touch, ...overrides}, result) {
   const options = {...Object.fromEntries(Object.entries(defaults).map(([key,value]) => [key,overrides[key] ?? value])),touch:!!touch};
   for (const key of ['tolerance','errorDistance','minimumIconGap','minimumWasteWidth','tableInset','observationMs','touchTargetMinimum']) {
@@ -61,8 +100,35 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   if (!Number.isInteger(options.repetitions) || options.repetitions < 1) throw new Error('repetitions must be a positive integer');
   if (!(options.maximumColumnWaste >= 0 && options.maximumColumnWaste < 1)) throw new Error('maximumColumnWaste must be in [0, 1)');
   const {findings,resets,excluded} = result;
-  if (!observations.has(page)) await page.exposeFunction('__webUiCheckReport',finding => observations.get(page)?.push(finding));
+  if (!observations.has(page)) {
+    // Playwright does not report a tab that gets the empty answer. It would stay open over the page, which Chrome then draws once a second.
+    await page.addInitScript(() => addEventListener('click',event => {
+      const link = event.target.closest?.('a[target]');
+      if (!link) return;
+      const target = link.getAttribute('target');
+      link.removeAttribute('target');
+      setTimeout(() => link.setAttribute('target',target));
+    },{capture:true}));
+    await page.exposeFunction('__webUiCheckReport',finding => observations.get(page)?.push(finding));
+  }
   observations.set(page,findings);
+  // A tab that a link opens can take the size away from the page that is being watched.
+  const closeTab = tab => tab.close().then(() => page.bringToFront()).catch(() => undefined);
+  page.on('popup',closeTab);
+  // Another site is not under test: an empty answer to a link that leads there keeps the page where it is.
+  const leavesSite = url => /^https?:$/.test(url.protocol) && url.origin !== new URL(baseURL).origin;
+  const stay = route => {
+    const request = route.request();
+    return request.isNavigationRequest() && !insideFrame(request) ? route.fulfill({status:204}) : route.fallback();
+  };
+  await page.context().route(leavesSite,stay);
+  try { return await auditControls(); }
+  finally {
+    page.off('popup',closeTab);
+    await page.context().unroute(leavesSite,stay);
+  }
+
+  async function auditControls() {
   const load = async (path = route) => {
     await page.goto(new URL(path,baseURL).href);
     await setup?.(page,path);
@@ -72,15 +138,29 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   const first = overrides.routes?.[0];
   if (overrides.ux && first && first !== route) {
     await load(first);
+    await showAll(page);
     const {width,roles,categories,legends} = await auditUx(page,options);
     shared = {width,roles,categories,legends,geometry:{}};
   }
+  const loadStart = Date.now();
   await load();
+  const loadMs = Date.now()-loadStart;
+  await showAll(page);
   const source = page.url();
   for (const plan of interactions ?? []) {
     if (await page.locator(plan.selector).count() !== 1) throw new Error(`Interaction must match exactly one control: ${plan.selector}`);
   }
+  const inspected = new Set();
   const inspect = async () => {
+    await settle(page);
+    // The same document with the same focus, field values and size gives the same findings.
+    const state = await page.evaluate(marker => {
+      const every = [...document.querySelectorAll('*')];
+      const live = every.flatMap((element,index) => element.matches('input,select,textarea,:popover-open,:modal') ? [index,element.value,element.checked] : []);
+      return [location.href,innerWidth,every.indexOf(document.activeElement),JSON.stringify(live),document.documentElement.outerHTML.replaceAll(` ${marker}=""`,'')].join('\n');
+    },activeMarker);
+    if (inspected.has(state)) return;
+    inspected.add(state);
     findings.push(...await page.evaluate(inspectPage,options));
     if (overrides.ux) {
       const reference = page.url() === source ? result.ux ?? shared : undefined;
@@ -104,7 +184,14 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   }
   const selectors = [controlSelector,...(interactions ?? []).map(plan => plan.selector)].join(',');
   const discovered = await page.locator(selectors).evaluateAll((elements, overrides) => elements.map((element,index) => ({
-    index, tag:element.tagName,type:element.type, editable:element.isContentEditable,
+    index, path:(() => {
+      const steps = [];
+      for (let current = element; current !== document.documentElement; current = current.parentElement) {
+        if (current.id && document.querySelectorAll(`#${CSS.escape(current.id)}`).length === 1) return [`#${CSS.escape(current.id)}`,...steps].join(' > ');
+        steps.unshift(`${current.localName}:nth-child(${[...current.parentElement.children].indexOf(current)+1})`);
+      }
+      return ['html',...steps].join(' > ');
+    })(), tag:element.tagName,type:element.type, editable:element.isContentEditable,
     overrideIndex:overrides.findIndex(selector => element.matches(selector)),
     ignored:!!element.closest('[data-ui-check-ignore]'),
     offPage:(rect => {
@@ -120,11 +207,12 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
   for (const item of discovered) {
     const plan = {
       index:item.index,
+      path:item.path,
       action:item.tag === 'SELECT' ? 'select' : item.type === 'range' ? 'adjust' : item.type === 'color' ? 'custom' : item.editable || ['TEXTAREA','INPUT'].includes(item.tag) && !['button','submit','checkbox','radio','file','reset','image'].includes(item.type) ? 'fill' : 'click',
       value:inputValues[item.type],
       ...(interactions ?? [])[item.overrideIndex],
     };
-    const locator = plan.selector ? page.locator(plan.selector) : page.locator(selectors).nth(plan.index);
+    const locator = plan.selector ? page.locator(plan.selector) : page.locator(plan.path);
     const reason = item.ignored ? 'Explicitly ignored subtree' : item.offPage ? 'Positioned off the page until focused, covered by the keyboard test' : !await locator.isVisible() ? 'Not visible' : !await locator.isEnabled() ? 'Not enabled' : ['fill','select'].includes(plan.action) && !await locator.isEditable() ? 'Not editable' : undefined;
     if (reason) {
       if (item.overrideIndex !== -1) throw new Error(`Explicit interaction cannot run: ${plan.selector}: ${reason}`);
@@ -132,21 +220,25 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
     } else plans.push(plan);
   }
   result.controls = plans.length;
-  await onDiscovered?.(plans.length);
+  await onDiscovered?.(plans.length,loadMs);
   for (const plan of plans) {
-    const locator = plan.selector ? page.locator(plan.selector) : page.locator(selectors).nth(plan.index);
-    const marker = 'data-ui-check-active';
-    const selector = `[${marker}]`;
+    const locator = plan.selector ? page.locator(plan.selector) : page.locator(plan.path);
+    const selector = `[${activeMarker}]`;
     const prepare = async () => {
       await load();
       if (await locator.count() !== 1) throw new Error(`Interaction must match exactly one control: ${plan.selector ?? plan.index}`);
       if (await locator.getAttribute('type') === 'file' && !plan.value) throw new Error('File input requires an explicit interaction with a fixture path');
       await locator.scrollIntoViewIfNeeded();
-      await locator.evaluate((element,attribute) => element.setAttribute(attribute,''),marker);
-      await page.evaluate(startObservation,{selector,options,expectedChanges:plan.expectedChanges ?? [],reportBinding:'__webUiCheckReport'});
+      // The first inspection watched the page arrive, so later loads go straight to its end.
+      await settle(page,{skip:true});
+      await locator.evaluate((element,attribute) => element.setAttribute(attribute,''),activeMarker);
+      const expectedChanges = await locator.evaluate((element,entries) => entries.filter(entry => !entry.controls || element.matches(entry.controls)).flatMap(entry => entry.changes ?? entry),[...overrides.expectedChanges ?? [],...plan.expectedChanges ?? []]);
+      await page.evaluate(startObservation,{selector,options,expectedChanges,reportBinding:'__webUiCheckReport'});
     };
     await prepare();
     for (let repetition = 0; repetition < options.repetitions; repetition++) {
+      // An open modal makes every control outside it unreachable, the one that opened it included.
+      if (repetition && await locator.evaluate(control => document.querySelector('dialog:modal')?.contains(control) === false)) await page.keyboard.press('Escape');
       if (plan.action === 'fill') await locator.fill(plan.value ?? (repetition % 2 ? '' : 'UI check'));
       else if (plan.action === 'select') {
         const values = await locator.locator('option:not([disabled])').evaluateAll(elements => elements.map(element => element.value));
@@ -161,9 +253,13 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
       else throw new Error(`Unknown interaction action: ${plan.action}`);
       await page.waitForTimeout(options.observationMs);
       if (page.url() !== new URL(route,baseURL).href || !await page.locator(selector).count()) {
+        await page.waitForLoadState();
         await page.evaluate(() => window.__uiCheckObservation?.stop());
-        await inspect();
+        const address = url => { const {pathname,search} = new URL(url,baseURL); return pathname+search; };
+        const ownTest = address(page.url()) !== address(route) && overrides.routes?.includes(address(page.url()));
+        if (!ownTest && await page.evaluate(() => document.contentType === 'text/html')) await inspect();
         resets.push({control:plan.selector ?? plan.index,repetition,reason:'Navigation or replaced control starts the next repetition from its route'});
+        if (ownTest) break;
         if (repetition + 1 < options.repetitions) await prepare();
         continue;
       }
@@ -172,6 +268,7 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
     await page.evaluate(() => window.__uiCheckObservation?.stop());
   }
   return result;
+  }
 }
 
 function validateGeometry(matrix) {
@@ -202,7 +299,7 @@ async function runGenerated({playwright,testInfo,config,geometry,route,timeoutMs
   await mkdir(outputDir,{recursive:true});
   let browser, page, result, failure;
   try {
-    browser = await playwright.chromium.launch({headless:true, executablePath:config.executablePath});
+    browser = await playwright.chromium.launch({headless:true, executablePath:config.executablePath, args:['--disable-gpu']});
     const context = await browser.newContext(contextFor(config,geometry));
     context.setDefaultTimeout(timeoutPolicy.actionMs);
     page = await context.newPage();
@@ -244,7 +341,7 @@ export function defineUiChecks(config) {
     for (const route of config.routes) test(`ui ${route} ${width}x${height} zoom=${zoom} scale=${deviceScaleFactor}${touch ? ' touch' : ''}`, async ({playwright},testInfo) => {
       await runGenerated({playwright,testInfo,config,geometry,route,timeoutMs:timeoutPolicy.baseMs,run:page => auditRoute(page,{
         ...config,route,interactions:config.interactions?.[route],touch,
-        onDiscovered: count => testInfo.setTimeout(config.timeoutMs ?? Math.min(timeoutPolicy.maximumMs,Math.max(testInfo.timeout,timeoutPolicy.baseMs + count * (timeoutPolicy.perControlOverheadMs + (config.repetitions ?? defaults.repetitions) * (config.observationMs ?? defaults.observationMs))))),
+        onDiscovered: (count,loadMs) => testInfo.setTimeout(config.timeoutMs ?? Math.min(timeoutPolicy.maximumMs,Math.max(testInfo.timeout,timeoutPolicy.baseMs + count * (timeoutPolicy.perControlOverheadMs + loadMs + (config.repetitions ?? defaults.repetitions) * (config.observationMs ?? defaults.observationMs))))),
       })});
     });
   }
