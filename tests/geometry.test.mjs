@@ -1,0 +1,126 @@
+import './fonts.mjs';
+import {after,before,test} from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from '@playwright/test';
+import {defaults,inspectPage} from '../audit.mjs';
+import {auditUx,defaultMatrix} from '../index.mjs';
+
+let browser;
+before(async () => { browser = await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH}); });
+after(async () => browser?.close());
+
+const document = body => `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page</title>
+  <style>*{box-sizing:border-box}body{margin:8px;font:16px/1.5 monospace}button,input{font:inherit}td,th{padding:8px;text-align:left}</style><body>${body}</body></html>`;
+const viewports = [
+  {viewport:{width:1280,height:800}},
+  {viewport:{width:1600,height:900}},
+  {viewport:{width:390,height:844},hasTouch:true,isMobile:true},
+];
+const everywhere = async run => {
+  for (const context of viewports) {
+    const page = await browser.newPage(context);
+    try { await run(page,JSON.stringify(context.viewport)); }
+    finally { await page.close(); }
+  }
+};
+const inspect = async (page,body) => {
+  await page.setContent(document(body));
+  return page.evaluate(inspectPage,defaults);
+};
+
+const buttons = margin => `<div style="display:flex"><button id="save" style="width:100px">Save</button><button id="cancel" style="width:100px;margin-left:${margin}px">Cancel</button></div>`;
+const panel = 'height:60px;border:1px solid';
+const table = (display,cells = ['Name','Desk']) => `<style>thead,tbody{display:${display}}</style><table style="border-spacing:0"><thead><tr><th id="head">${cells[0]}</th><th>State</th></tr></thead><tbody><tr><td>${cells[1]}</td><td id="state">Fine</td></tr></tbody></table>`;
+const cut = 'width:80px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+
+const planted = {
+  'buttons on each other':{
+    bad:buttons(-24),good:buttons(8),
+    finding:{check:'overlap',selector:'#save',message:/#cancel by 24 × 26px: 8,8 to 108,34 and 84,8 to 184,34/},
+  },
+  'text that runs into the next column':{
+    bad:'<div style="display:flex;white-space:nowrap"><span id="name" style="width:40px">Underground</span><span id="value">70</span></div>',
+    good:'<div style="display:flex;white-space:nowrap;gap:8px"><span id="name">Underground</span><span id="value">70</span></div>',
+    finding:{check:'overlap',selector:'#name',message:/#value by 19\.3 × /},
+  },
+  'cards on each other':{
+    bad:`<div id="one" style="${panel}"></div><div id="two" style="${panel};margin-top:-10px"></div>`,
+    good:`<div id="one" style="${panel}"></div><div id="two" style="${panel};margin-top:-1px"></div>`,
+    finding:{check:'overlap',selector:'#one',message:/#two by \d+ × 10px/},
+  },
+  'a close button on a title':{
+    bad:'<div style="position:relative;width:200px"><h2 id="title" style="margin:0;white-space:nowrap">A long title</h2><button id="close" style="position:absolute;top:0;right:0;width:100px;background:#fff">Close</button></div>',
+    good:'<div style="position:relative;width:200px"><h2 id="title" style="margin:0">Title</h2><button id="close" style="position:absolute;top:0;right:0;width:100px;background:#fff">Close</button></div>',
+    finding:{check:'overlap',selector:'#title',message:/#close by /},
+  },
+  'a page wider than its window':{
+    bad:'<div><div id="wide" style="width:1700px">Wide</div></div>',
+    good:'<div style="overflow-x:auto"><div id="wide" style="width:1700px">Wide</div></div>',
+    finding:{check:'text',selector:'#wide',message:/^Page is 1708px wide in a \d+px window: .* 8,8 to 1708,32/},
+  },
+  'a page whose overflow is hidden':{
+    bad:'<style>html,body{overflow-x:hidden}</style><div id="wide" style="width:1700px">Wide</div>',
+    good:'<style>html,body{overflow-x:hidden}</style><div id="wide">Wide</div>',
+    finding:{check:'text',selector:'#wide',message:/^Page is /},
+  },
+  'a cell that cuts its text off':{
+    bad:`<table style="table-layout:fixed;width:80px"><tr><td id="cell" style="${cut}">Underground water</td></tr></table>`,
+    good:`<table style="table-layout:fixed;width:80px"><tr><td id="cell" title="Underground water" style="${cut}">Underground water</td></tr></table>`,
+    finding:{check:'text',selector:'#cell',message:/^Text needs \d+px in 80px: /},
+  },
+  'headers that stand off their column':{
+    bad:table('block',['Name','A long description']),good:table('table-row-group',['Name','A long description']),
+    finding:{check:'alignment',selector:/^#state$/,message:/is off its column by 1\d\d(\.\d)?px/},
+  },
+  'headers without text off their column':{
+    bad:table('block',['','A long description']).replace('State','<svg width="8" height="8"></svg>'),
+    good:table('table-row-group',['','A long description']).replace('State','<svg width="8" height="8"></svg>'),
+    finding:{check:'alignment',selector:'#state',message:/is off its column by /},
+  },
+};
+
+for (const [name,{bad,good,finding}] of Object.entries(planted)) test(`${name} is found on every screen`,() => everywhere(async (page,size) => {
+  const found = await inspect(page,bad);
+  assert.ok(found.some(({check,selector,message}) => check === finding.check && (selector === finding.selector || finding.selector.test?.(selector)) && finding.message.test(message)),`${size}: ${JSON.stringify(found,null,1)}`);
+  assert.deepEqual(await inspect(page,good),[],size);
+}));
+
+const intended = {
+  'an open menu':'<div style="position:relative"><button>Open</button><ul style="position:absolute;top:30px;left:0;margin:0;padding:0;list-style:none;background:#fff"><li><button>Rename</button></li></ul></div><p>Words under the menu</p>',
+  'a header that stays in place':'<header style="position:sticky;top:0"><a href="#a">Home</a></header><p style="margin-top:-24px">Words under it</p>',
+  'a badge on a button':'<div style="position:relative;width:100px"><button style="width:100px">Inbox</button><b style="position:absolute;top:-4px;right:0;background:#fdd">3</b></div>',
+  'a button inside a field':'<div style="position:relative;width:200px"><input aria-label="Password" style="width:200px;padding:4px 64px 4px 4px"><button style="position:absolute;right:2px;top:2px">Show</button></div>',
+  'a label over its field':'<div style="position:relative"><label for="mail" style="position:absolute;left:8px;top:4px">Mail</label><input id="mail"></div>',
+  'a link over a whole card':'<div style="position:relative"><h2>Title</h2><a href="#a" aria-label="Title" style="position:absolute;inset:0"></a></div>',
+  'links on lines set close together':'<p style="width:12ch;line-height:1"><a href="#a">First words</a> <a href="#b">Other words</a> <a href="#c">Final words</a></p>',
+  'layers of one grid cell':`<div style="display:grid"><div style="grid-area:1/1;${panel}"></div><div style="grid-area:1/1;${panel}"></div></div>`,
+  'what scrolls out of its own box':'<div style="height:40px;overflow:auto"><button>One</button><br><button>Two</button><br><button>Three</button></div><button>Below</button>',
+  'an overlap that the page declares':buttons(-24).replace('id="cancel"','data-ui-overlap'),
+};
+for (const [name,body] of Object.entries(intended)) test(`${name} is no overlap`,() => everywhere(async (page,size) => {
+  assert.deepEqual(await inspect(page,body),[],size);
+}));
+
+test('one of many like elements is named by its place',async () => {
+  const page = await browser.newPage();
+  try {
+    const [{selector}] = await inspect(page,`<div class="row"><button>One</button></div><div id="last">${buttons(-24).replaceAll(/ id="\w+"/g,'')}</div>`);
+    assert.equal(await page.locator(selector).textContent(),'Save');
+  } finally { await page.close(); }
+});
+
+test('a label is cut only where the page cuts it',async () => {
+  const page = await browser.newPage();
+  const pairs = async label => {
+    await page.setContent(document(`<div id="pair" data-ui-pair style="display:flex;gap:40px;width:200px;white-space:nowrap">${label}<b>70</b></div>`));
+    return (await auditUx(page)).findings.filter(({check}) => check === 'pair-gap').map(({selector}) => selector);
+  };
+  try {
+    assert.deepEqual(await pairs('<span style="width:80px;flex:none">Underground water</span>'),['#pair']);
+    assert.deepEqual(await pairs('<span style="width:80px;flex:none;overflow:hidden"><i>Underground water</i></span>'),[]);
+  } finally { await page.close(); }
+});
+
+test('the default matrix has the screens that the site is used on',() => {
+  for (const {viewport:{width,height}} of viewports) assert.ok(defaultMatrix.some(geometry => geometry.width === width && geometry.height === height && geometry.zoom === 1),`${width}x${height}`);
+});
