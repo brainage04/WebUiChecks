@@ -116,6 +116,14 @@ const planted = {
     bad:led('absolute'),good:led('static'),
     finding:{check:'text',selector:'#note',message:/horizontally/},
   },
+  'an icon on the line above the ellipsis':{
+    bad:led('static').replace('</i>','</i><br>'),good:led('static').replace('</i>','</i><b></b>'),
+    finding:{check:'text',selector:'#note',message:/horizontally/},
+  },
+  'an icon placed out of the line by its wrapper':{
+    bad:led('absolute').replace(/<i.*<\/i>/,'<b>$&</b>'),good:led('static').replace(/<i.*<\/i>/,'<b>$&</b>'),
+    finding:{check:'text',selector:'#note',message:/horizontally/},
+  },
   'icon buttons beside an ellipsis':{
     bad:beside(0),good:beside(34),
     finding:{check:'overlap',selector:'#first',message:/#second by 32 × 24px/},
