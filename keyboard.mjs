@@ -96,15 +96,16 @@ function clipAround(state, padding) {
 }
 
 // Cards that stand side by side are read one after the other, so focus goes back up into the next one.
-function nextColumn(page, from, to) {
-  return page.evaluate(([from, to]) => {
+function nextColumn(page, from, to, rtl) {
+  return page.evaluate(([from, to, rtl]) => {
     const last = document.querySelector(`[data-ui-kbd="${from}"]`), next = document.querySelector(`[data-ui-kbd="${to}"]`);
+    if (!last || !next) return false;
     let common = last;
     while (!common.contains(next)) common = common.parentElement;
     const block = element => [...common.children].find(child => child.contains(element));
     const a = block(last)?.getBoundingClientRect(), b = block(next)?.getBoundingClientRect();
-    return !!a && !!b && b.left >= a.right && b.top < a.bottom && b.bottom > a.top;
-  }, [from, to]);
+    return !!a && !!b && (rtl ? b.right <= a.left : b.left >= a.right) && b.top < a.bottom && b.bottom > a.top;
+  }, [from, to, rtl]);
 }
 
 export async function auditKeyboard(page, {baseURL, route, setup, keyboard, ux = false, result}) {
@@ -191,7 +192,7 @@ export async function auditKeyboard(page, {baseURL, route, setup, keyboard, ux =
       const last = positions.at(-1);
       if (last && !last.fixed && !stop.fixed && last.rtl === stop.rtl) {
         const backwards = stop.rtl ? stop.x >= last.x+last.width : stop.x+stop.width <= last.x;
-        if ((stop.y+stop.height <= last.y && !await nextColumn(page,last.key,state.key)) || (backwards && stop.y < last.y+last.height)) findings.push({check:'focus-order',selector:state.selector,message:`Tab moves backwards from ${last.selector}`});
+        if ((stop.y+stop.height <= last.y && !await nextColumn(page,last.key,state.key,stop.rtl)) || (backwards && stop.y < last.y+last.height)) findings.push({check:'focus-order',selector:state.selector,message:`Tab moves backwards from ${last.selector}`});
       }
       positions.push({selector:state.selector,key:state.key,...stop});
       if (stop.missingTip) findings.push({check:'tooltip',selector:state.selector,message:'Described tooltip is hidden on keyboard focus'});

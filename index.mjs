@@ -250,8 +250,8 @@ async function runAudit(page, {baseURL, route, interactions, setup, onDiscovered
       if (page.url() !== new URL(route,baseURL).href || !await page.locator(selector).count()) {
         await page.waitForLoadState();
         await page.evaluate(() => window.__uiCheckObservation?.stop());
-        const {pathname} = new URL(page.url());
-        const ownTest = pathname !== new URL(route,baseURL).pathname && overrides.routes?.includes(pathname);
+        const address = url => { const {pathname,search} = new URL(url,baseURL); return pathname+search; };
+        const ownTest = address(page.url()) !== address(route) && overrides.routes?.includes(address(page.url()));
         if (!ownTest && await page.evaluate(() => document.contentType === 'text/html')) await inspect();
         resets.push({control:plan.selector ?? plan.index,repetition,reason:'Navigation or replaced control starts the next repetition from its route'});
         if (ownTest) break;

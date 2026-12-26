@@ -120,7 +120,7 @@ export function inspectPage(options) {
           pen.font = style.font;
           pen.letterSpacing = style.letterSpacing;
           const together = wordBoxes.flat().reduce((sum,box) => sum + box.width,pen.measureText(text.slice(words[0].index + words[0][0].length,words[1].index).replace(/\s+/g,' ')).width);
-          let holder = nodes.at(-1).node.parentElement;
+          let holder = nodes.find(part => part.end > words[1].index).node.parentElement;
           while (holder !== element && getComputedStyle(holder).display.startsWith('inline')) holder = holder.parentElement;
           const inner = getComputedStyle(holder);
           const room = holder.clientWidth ? holder.clientWidth - parseFloat(inner.paddingLeft) - parseFloat(inner.paddingRight) : Infinity;
