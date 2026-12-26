@@ -29,15 +29,23 @@ export function inspectPage(options) {
       const style = getComputedStyle(owner);
       if (style.display === 'inline' || style.display === 'contents') continue;
       if (style.textOverflow === 'ellipsis' && style.overflowX !== 'visible' && !/flex|grid/.test(style.display)) {
-        const before = document.createRange();
-        before.setStart(owner,0);
-        // The first box on a line is cut hard, unlike one after words.
-        const isFirst = atom => { before.setEndBefore(atom); return !before.toString().trim(); };
-        return atoms.some(isFirst) ? undefined : owner;
+        return atoms.some(atom => isFirstOnLine(atom,owner)) ? undefined : owner;
       }
       if (!style.display.startsWith('inline-')) return;
       atoms.push(owner);
     }
+  };
+  const isFirstOnLine = (atom, owner) => {
+    const inFlow = element => { const {position,float} = getComputedStyle(element); return element === owner || !['absolute','fixed'].includes(position) && float === 'none' && inFlow(element.parentElement); };
+    const range = document.createRange();
+    const walker = document.createTreeWalker(owner,NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    while (walker.nextNode() !== atom) {
+      const node = walker.currentNode;
+      if (node.contains(atom) || !inFlow(node instanceof Element ? node : node.parentElement)) continue;
+      range.selectNode(node);
+      if ([...range.getClientRects()].some(box => box.width)) return false;
+    }
+    return true;
   };
   const tooltip = element => {
     const words = text => text.trim().replace(/\s+/g,' ');
