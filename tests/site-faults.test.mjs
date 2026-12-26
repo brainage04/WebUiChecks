@@ -82,7 +82,7 @@ before(async () => {
   server = createServer((request,response) => { response.setHeader('content-type',request.url.endsWith('.txt') ? 'text/plain' : 'text/html'); response.end(pages.get(request.url)); });
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   baseURL = `http://127.0.0.1:${server.address().port}`;
-  browser = await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
+  browser = await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--disable-gpu']});
 });
 after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
 

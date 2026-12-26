@@ -19,7 +19,7 @@ test('a button that opens a modal is pressed again after the modal closes', asyn
   };
   const server = createServer((request,response) => { response.setHeader('content-type','text/html'); response.end(pages[request.url]); });
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
-  const browser = await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
+  const browser = await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--disable-gpu']});
   try {
     const browserPage = await browser.newPage();
     browserPage.setDefaultTimeout(2_000);

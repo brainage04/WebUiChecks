@@ -294,7 +294,7 @@ async function runGenerated({playwright,testInfo,config,geometry,route,timeoutMs
   await mkdir(outputDir,{recursive:true});
   let browser, page, result, failure;
   try {
-    browser = await playwright.chromium.launch({headless:true, executablePath:config.executablePath});
+    browser = await playwright.chromium.launch({headless:true, executablePath:config.executablePath, args:['--disable-gpu']});
     const context = await browser.newContext(contextFor(config,geometry));
     context.setDefaultTimeout(timeoutPolicy.actionMs);
     page = await context.newPage();
