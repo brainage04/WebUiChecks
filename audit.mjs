@@ -37,17 +37,28 @@ export function inspectPage(options) {
   };
   const isFirstOnLine = (atom, owner) => {
     const inFlow = element => { const {position,float} = getComputedStyle(element); return element === owner || !['absolute','fixed'].includes(position) && float === 'none' && inFlow(element.parentElement); };
-    const line = rect(atom);
+    // Where lines may wrap, a box that is too wide starts one.
+    const {whiteSpace} = getComputedStyle(atom.parentElement);
+    if (!['nowrap','pre'].includes(whiteSpace)) return true;
+    let isFirst = true;
     const range = document.createRange();
     const walker = document.createTreeWalker(owner,NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
     while (walker.nextNode() !== atom) {
       const node = walker.currentNode, isElement = node instanceof Element;
-      const isWrapper = isElement && node.hasChildNodes() && ['inline','contents'].includes(getComputedStyle(node).display);
-      if (isWrapper || node.contains(atom) || !inFlow(isElement ? node : node.parentElement)) continue;
-      if (!isElement) range.selectNode(node);
-      if ([...(isElement ? node : range).getClientRects()].some(box => box.width && box.top < line.bottom - options.tolerance && box.bottom > line.top + options.tolerance)) return false;
+      if (node.contains(atom) || !inFlow(isElement ? node : node.parentElement)) continue;
+      const display = isElement ? getComputedStyle(node).display : 'inline';
+      if (display === 'contents' || display === 'inline' && isElement && node.hasChildNodes()) continue;
+      if (node.nodeName === 'BR' || !display.startsWith('inline')) { isFirst = display !== 'none' || isFirst; continue; }
+      if (isElement) range.selectNode(node);
+      else {
+        const start = whiteSpace === 'pre' ? node.data.lastIndexOf('\n') + 1 : 0;
+        isFirst ||= start > 0;
+        range.setStart(node,start);
+        range.setEnd(node,node.length);
+      }
+      if ([...range.getClientRects()].some(box => box.width)) isFirst = false;
     }
-    return true;
+    return isFirst;
   };
   const tooltip = element => {
     const words = text => text.trim().replace(/\s+/g,' ');

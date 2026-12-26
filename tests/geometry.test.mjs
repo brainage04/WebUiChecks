@@ -124,6 +124,11 @@ const planted = {
     bad:led('absolute').replace(/<i.*<\/i>/,'<b>$&</b>'),good:led('static').replace(/<i.*<\/i>/,'<b>$&</b>'),
     finding:{check:'text',selector:'#note',message:/horizontally/},
   },
+  'a line that wraps before the box':{
+    bad:led('static').replace('white-space:nowrap','white-space:normal;height:48px'),
+    good:led('static').replace('height:16px','height:16px;vertical-align:top').replace(`${cut}"`,`${cut};line-height:48px"`).replace('width:200px','width:200px;line-height:24px;vertical-align:bottom'),
+    finding:{check:'text',selector:'#note',message:/horizontally/},
+  },
   'icon buttons beside an ellipsis':{
     bad:beside(0),good:beside(34),
     finding:{check:'overlap',selector:'#first',message:/#second by 32 × 24px/},
