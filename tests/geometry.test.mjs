@@ -111,6 +111,11 @@ const planted = {
     bad:clamped('').replace('clamp:2','clamp:3'),good:clamped('').replace('clamp:2','clamp:3').replace('width:120px','width:200px'),
     finding:{check:'text',selector:'#note',message:/orphan/},
   },
+  'a block that no ellipsis keeps out of the padding':{
+    bad:beside(34).replace('">Underground water','"><div id="block" style="margin-left:100px;width:50px">OK</div>'),
+    good:beside(34).replace('">Underground water','"><div id="block" style="width:50px">OK</div>'),
+    finding:{check:'overlap',selector:'#block',message:/#second by /},
+  },
   'icon buttons beside an ellipsis':{
     bad:beside(0),good:beside(34),
     finding:{check:'overlap',selector:'#first',message:/#second by 32 × 24px/},

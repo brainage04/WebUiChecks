@@ -370,7 +370,7 @@ export function inspectPage(options) {
         const box = clientBox(owner);
         area = common(area,{top:-Infinity,bottom:Infinity,left:box.left + parseFloat(style.paddingLeft),right:box.right - parseFloat(style.paddingRight)});
       }
-      if (['absolute','fixed'].includes(style.position)) break;
+      if (!/^(?:inline|contents)/.test(style.display)) break;
     }
     return area;
   }
