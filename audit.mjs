@@ -22,43 +22,12 @@ export function inspectPage(options) {
     findings.push({check, selector, message, ...(text && {text})});
   };
   const label = element => element.id ? `#${element.id}` : `${element.tagName.toLowerCase()}${element.className && typeof element.className === 'string' ? `.${element.className.trim().split(/\s+/).join('.')}` : ''}`;
-  // The box that ends the line of a text in an ellipsis: https://drafts.csswg.org/css-overflow-3/#text-overflow
+  // The box that cuts a text of its own lines with an ellipsis: https://drafts.csswg.org/css-overflow-3/#text-overflow
   const ellipsisOf = node => {
-    const atoms = [];
-    for (let owner = node.parentElement; owner; owner = owner.parentElement) {
-      const style = getComputedStyle(owner);
-      if (style.display === 'inline' || style.display === 'contents') continue;
-      if (style.textOverflow === 'ellipsis' && style.overflowX !== 'visible' && !/flex|grid/.test(style.display)) {
-        return atoms.some(atom => isFirstOnLine(atom,owner)) ? undefined : owner;
-      }
-      if (!style.display.startsWith('inline-')) return;
-      atoms.push(owner);
-    }
-  };
-  const isFirstOnLine = (atom, owner) => {
-    const inFlow = element => { const {position,float} = getComputedStyle(element); return element === owner || !['absolute','fixed'].includes(position) && float === 'none' && inFlow(element.parentElement); };
-    // Where lines may wrap, a box that is too wide starts one.
-    const {whiteSpace} = getComputedStyle(atom.parentElement);
-    if (!['nowrap','pre'].includes(whiteSpace)) return true;
-    let isFirst = true;
-    const range = document.createRange();
-    const walker = document.createTreeWalker(owner,NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-    while (walker.nextNode() !== atom) {
-      const node = walker.currentNode, isElement = node instanceof Element;
-      if (node.contains(atom) || !inFlow(isElement ? node : node.parentElement)) continue;
-      const display = isElement ? getComputedStyle(node).display : 'inline';
-      if (display === 'contents' || display === 'inline' && isElement && node.hasChildNodes()) continue;
-      if (node.nodeName === 'BR' || !display.startsWith('inline')) { isFirst = display !== 'none' || isFirst; continue; }
-      if (isElement) range.selectNode(node);
-      else {
-        const start = whiteSpace === 'pre' ? node.data.lastIndexOf('\n') + 1 : 0;
-        isFirst ||= start > 0;
-        range.setStart(node,start);
-        range.setEnd(node,node.length);
-      }
-      if ([...range.getClientRects()].some(box => box.width)) isFirst = false;
-    }
-    return isFirst;
+    let owner = node.parentElement;
+    while (['inline','contents'].includes(getComputedStyle(owner).display)) owner = owner.parentElement;
+    const {display,textOverflow,overflowX} = getComputedStyle(owner);
+    return textOverflow === 'ellipsis' && overflowX !== 'visible' && !/flex|grid/.test(display) ? owner : undefined;
   };
   const tooltip = element => {
     const words = text => text.trim().replace(/\s+/g,' ');

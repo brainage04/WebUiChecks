@@ -136,7 +136,7 @@ Mark a line that shows a name and a value as two columns with `data-ui-pair`. It
 
 Use `data-ui-row` for controls that share a height and gap, `data-ui-column` for items that share edges and `data-ui-grid="2:1"` for a grid whose first column should be twice as wide as its second. Leave the grid value empty to check wrapping alone.
 
-Text that an ellipsis or `line-clamp` cuts passes when a `title`, or a `role="tooltip"` element named by `aria-describedby`, holds the whole text.
+Text that an ellipsis or `line-clamp` cuts passes when a `title`, or a `role="tooltip"` element named by `aria-describedby`, holds the whole text. The ellipsis must be on the box whose own text it cuts: text in a block, inline-block, flex or grid child is still reported.
 
 Mark an element that is meant to lie over its neighbours, such as a picture in a stack of avatars, with `data-ui-overlap`. Its own content is still checked. Findings on overlap, cut text, page width and cells off their column name one element by an exact selector and give the boxes in CSS pixels from the window's top left corner.
 

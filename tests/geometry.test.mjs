@@ -37,7 +37,6 @@ const clamped = title => `<p id="note" ${title} style="margin:0;width:120px;over
 const icons = left => `<div style="position:relative;height:40px">${['first','second'].map((id,index) => `<button id="${id}" aria-label="${id}" style="position:absolute;top:0;left:${index*left}px;width:32px;height:32px"></button>`).join('')}</div>`;
 const row = padding => `<tr><td style="padding-left:${padding}px">Desk</td><td>Fine</td></tr>`;
 const cover = tag => `<div style="position:relative;width:200px"><p id="under" style="margin:0">Words</p><${tag} id="cover" aria-label="Open" style="position:absolute;inset:0;width:100%"></${tag.split(' ')[0]}></div>`;
-const led = position => `<div id="note" title="Underground water" style="${cut}"><i style="position:${position};display:inline-block;width:16px;height:16px"></i><span style="display:inline-block;width:200px">Underground water</span></div>`;
 const beside = gap => `<div title="Underground water" style="${cut};position:relative;width:160px;padding-right:70px">Underground water${['first','second'].map((id,index) => `<button id="${id}" aria-label="${id}" style="position:absolute;top:0;right:${index*gap}px;width:32px;height:24px"></button>`).join('')}</div>`;
 const pinned = right => `<div id="note" title="Underground water" style="${cut};position:fixed;top:0;right:${right}px;width:160px;padding-right:70px">Underground water</div>`;
 
@@ -104,30 +103,13 @@ const planted = {
     finding:{check:'text',selector:'#note',message:/horizontally/},
   },
   'an ellipsis that an inline block does not get':{
-    bad:`<div id="note" title="Underground water" style="${cut}"><i style="position:absolute;width:16px;height:16px">Un</i><span style="display:inline-block;width:200px;margin-left:8px">derground water</span></div>`,
-    good:`<div id="note" title="See Underground water" style="${cut}">See <span style="display:inline-block;width:200px">Underground water</span></div>`,
+    bad:`<div id="note" title="Underground water" style="${cut}"><span style="display:inline-block;width:200px">Underground water</span></div>`,
+    good:`<div id="note" title="Underground water" style="${cut}"><span>Underground water</span></div>`,
     finding:{check:'text',selector:'#note',message:/horizontally/},
   },
   'a last word alone under a clamp that cuts nothing':{
     bad:clamped('').replace('clamp:2','clamp:3'),good:clamped('').replace('clamp:2','clamp:3').replace('width:120px','width:200px'),
     finding:{check:'text',selector:'#note',message:/orphan/},
-  },
-  'an icon that does not stand on the line of the ellipsis':{
-    bad:led('absolute'),good:led('static'),
-    finding:{check:'text',selector:'#note',message:/horizontally/},
-  },
-  'an icon on the line above the ellipsis':{
-    bad:led('static').replace('</i>','</i><br>'),good:led('static').replace('</i>','</i><b></b>'),
-    finding:{check:'text',selector:'#note',message:/horizontally/},
-  },
-  'an icon placed out of the line by its wrapper':{
-    bad:led('absolute').replace(/<i.*<\/i>/,'<b>$&</b>'),good:led('static').replace(/<i.*<\/i>/,'<b>$&</b>'),
-    finding:{check:'text',selector:'#note',message:/horizontally/},
-  },
-  'a line that wraps before the box':{
-    bad:led('static').replace('white-space:nowrap','white-space:normal;height:48px'),
-    good:led('static').replace('height:16px','height:16px;vertical-align:top').replace(`${cut}"`,`${cut};line-height:48px"`).replace('width:200px','width:200px;line-height:24px;vertical-align:bottom'),
-    finding:{check:'text',selector:'#note',message:/horizontally/},
   },
   'icon buttons beside an ellipsis':{
     bad:beside(0),good:beside(34),
