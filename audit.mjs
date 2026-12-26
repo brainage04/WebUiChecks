@@ -22,6 +22,8 @@ export function inspectPage(options) {
     findings.push({check, selector, message, ...(text && {text})});
   };
   const label = element => element.id ? `#${element.id}` : `${element.tagName.toLowerCase()}${element.className && typeof element.className === 'string' ? `.${element.className.trim().split(/\s+/).join('.')}` : ''}`;
+  // An ellipsis cuts the lines of its own element, and those of no block inside it.
+  const holdsOneLine = element => [...element.querySelectorAll('*')].every(child => /^(?:inline|contents|none)/.test(getComputedStyle(child).display));
   const tooltip = element => {
     const words = text => text.trim().replace(/\s+/g,' ');
     const described = element.closest('[aria-describedby]');
@@ -102,7 +104,7 @@ export function inspectPage(options) {
     if (overflowX || overflowY) {
       const {left,top,right,bottom} = clientBox(element);
       const boxes = textRects(element);
-      if (overflowX && !(style.textOverflow === 'ellipsis' && style.overflowX !== 'visible' && tooltip(element))) {
+      if (overflowX && !(style.textOverflow === 'ellipsis' && style.overflowX !== 'visible' && holdsOneLine(element) && tooltip(element))) {
         const box = boxes.find(box => box.left < left - options.tolerance || box.right > right + options.tolerance);
         if (box) add('text', element, `Text overflows horizontally and needs ${element.scrollWidth}px in ${element.clientWidth}px: ${place(box)} leaves ${place({left,top,right,bottom})}. Widen or wrap it, or cut it with an ellipsis and give the whole text in a title`, exact(element));
       }
@@ -370,26 +372,28 @@ export function inspectPage(options) {
     const range = document.createRange();
     let widest = {excess:options.tolerance}, widestIgnored = false;
     for (const element of document.body.querySelectorAll('*')) {
-      if (!visible(element) || getComputedStyle(element).position === 'fixed') continue;
-      const boxes = [rect(element)];
-      // What a page draws beyond its start edge is out of reach of scrolling. Decoration may stand there, words and controls may not.
-      const readable = element.matches(controlSelector) ? [boxes[0]] : [];
+      if (!visible(element)) continue;
+      const own = rect(element);
+      const words = [];
       for (const node of element.childNodes) {
         if (node.nodeType !== Node.TEXT_NODE || !node.data.trim()) continue;
         range.selectNodeContents(node);
-        readable.push(range.getBoundingClientRect());
-        boxes.push(readable.at(-1));
+        words.push(range.getBoundingClientRect());
       }
-      if (!page && !readable.length) continue;
-      const area = shownArea(element.parentElement);
-      const hidden = Math.max(0,...readable.map(box => common(box,area)).filter(isLarge).map(box => {
-        const [before,after] = isRtl ? [box.right + scrollX - root.clientWidth,root.clientWidth - box.left - scrollX] : [-box.left - scrollX,box.right + scrollX];
+      const isControl = element.matches(controlSelector);
+      if (!page && !isControl && !words.length) continue;
+      const texts = words.map(box => common(box,shownArea(element)));
+      const whole = common(own,shownArea(element.parentElement));
+      let holder = element;
+      while (holder && getComputedStyle(holder).position !== 'fixed') holder = holder.parentElement;
+      const scrolled = holder ? 0 : scrollX;
+      const hidden = Math.max(0,...(isControl ? [whole,...texts] : texts).filter(isLarge).map(box => {
+        const [before,after] = isRtl ? [box.right + scrolled - root.clientWidth,root.clientWidth - box.left - scrolled] : [-box.left - scrolled,box.right + scrolled];
         return after > options.tolerance ? before : 0;
       }));
-      if (hidden > options.tolerance && !ignored(element) && !readAloudOnly(element)) add('text', element, `${exact(element)} at ${place(rect(element))} is cut off by ${px(hidden)}px at the ${isRtl ? 'right' : 'left'} edge of the window, where the page cannot scroll`, exact(element));
-      if (!page) continue;
-      for (const box of boxes) {
-        const shown = common(box,area);
+      if (hidden > options.tolerance && !ignored(element) && !readAloudOnly(element)) add('text', element, `${exact(element)} at ${place(own)} is cut off by ${px(hidden)}px at the ${isRtl ? 'right' : 'left'} edge of the window, where the page cannot scroll`, exact(element));
+      if (!page || holder) continue;
+      for (const [box,shown] of [[own,whole],...words.map((box,index) => [box,texts[index]])]) {
         const excess = isRtl ? -shown.left - scrollX : shown.right + scrollX - page.clientWidth;
         if (excess <= widest.excess) continue;
         if (ignored(element)) widestIgnored = true;
@@ -493,8 +497,8 @@ export function inspectPage(options) {
         if (own.node.nodeType !== Node.ELEMENT_NODE) continue;
         if ([...own.node.labels ?? []].some(label => label.contains(other.node))) return;
         const box = own.box, inner = other.box;
-        // An empty control over a whole card makes all of its words a target.
-        if (other.node.nodeType === Node.TEXT_NODE && !own.node.matches(fieldSelector) && !own.node.innerText.trim() && box.left <= inner.left && box.top <= inner.top && box.right >= inner.right && box.bottom >= inner.bottom) return;
+        // An empty link over a whole card makes all of its words a target.
+        if (other.node.nodeType === Node.TEXT_NODE && own.node.matches('a,[role="link"]') && !own.node.innerText.trim() && box.left <= inner.left && box.top <= inner.top && box.right >= inner.right && box.bottom >= inner.bottom) return;
         // A unit or a button may stand in the padding of a field.
         if (own.node.matches(fieldSelector) && layer.position === 'absolute') {
           const style = getComputedStyle(own.node), whole = rect(own.node);

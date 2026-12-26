@@ -33,9 +33,11 @@ const panel = 'height:60px;border:1px solid';
 const table = (display,cells = ['Name','Desk']) => `<style>thead,tbody{display:${display}}</style><table style="border-spacing:0"><thead><tr><th id="head">${cells[0]}</th><th>State</th></tr></thead><tbody><tr><td>${cells[1]}</td><td id="state">Fine</td></tr></tbody></table>`;
 const cut = 'width:80px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
 
-const clamped = title => `<p id="note" ${title} style="margin:0;width:120px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2">Underground water runs deep</p>`;
+const clamped = title => `<div id="note" ${title} style="margin:0;width:120px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2">Underground water runs deep</div>`;
 const icons = left => `<div style="position:relative;height:40px">${['first','second'].map((id,index) => `<button id="${id}" aria-label="${id}" style="position:absolute;top:0;left:${index*left}px;width:32px;height:32px"></button>`).join('')}</div>`;
 const row = padding => `<tr><td style="padding-left:${padding}px">Desk</td><td>Fine</td></tr>`;
+
+const cover = tag => `<div style="position:relative;width:200px"><p id="under" style="margin:0">Words</p><${tag} id="cover" aria-label="Open" style="position:absolute;inset:0;width:100%"></${tag.split(' ')[0]}></div>`;
 
 const planted = {
   'buttons on each other':{
@@ -76,6 +78,19 @@ const planted = {
     bad:'<div id="note" title="Underground water" style="width:80px;white-space:nowrap;text-overflow:ellipsis">Underground water</div>',
     good:`<div id="note" title="Underground water" style="${cut}">Underground water</div>`,
     finding:{check:'text',selector:'#note',message:/horizontally/},
+  },
+  'an ellipsis that a block inside it does not get':{
+    bad:`<div id="note" title="Underground water" style="${cut}"><p style="margin:0;width:200px">Underground water</p></div>`,
+    good:`<div id="note" title="Underground water" style="${cut}"><b>Underground water</b></div>`,
+    finding:{check:'text',selector:'#note',message:/horizontally/},
+  },
+  'an empty button over words':{
+    bad:cover('button'),good:cover('a href="#a"'),
+    finding:{check:'overlap',selector:'#under',message:/#cover by /},
+  },
+  'a fixed button beyond the left edge':{
+    bad:'<button id="out" style="position:fixed;left:-12px">Menu</button>',good:'<button style="position:fixed;left:0">Menu</button>',
+    finding:{check:'text',selector:'#out',message:/cut off by 12px at the left edge/},
   },
   'lines cut off without the whole text at hand':{
     bad:clamped(''),good:clamped('title="Underground water runs deep"'),
@@ -146,6 +161,12 @@ test('a phone finds a page that is only a little too wide',async () => {
     assert.equal(finding?.selector,'#wide');
   } finally { await page.close(); }
 });
+
+test('words scrolled inside their own box are in reach',() => everywhere(async (page,size) => {
+  await page.setContent(document('<div id="box" style="width:200px;overflow-x:auto;white-space:nowrap">A long line of words that scrolls in its box</div>'));
+  await page.locator('#box').evaluate(box => box.scrollTo({left:80}));
+  assert.deepEqual(await page.evaluate(inspectPage,defaults),[],size);
+}));
 
 test('one of many like elements is named by its place',async () => {
   const page = await browser.newPage();
