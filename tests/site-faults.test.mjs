@@ -199,6 +199,18 @@ test('a control is found again after a link before it gets its address',async ()
   assert.deepEqual(await findings('/late'),[]);
 });
 
+test('a link that opens a tab is pressed without one, because Chrome then slows the page to a frame per second',async () => {
+  pages.set('/tab',wrap('<a target="_blank" style="display:inline-block;width:80px;height:44px" href="https://example.invalid/">Out</a>'));
+  const page = await browser.newPage({viewport:{width:640,height:600}});
+  let tabs = 0;
+  page.on('popup',() => tabs++);
+  try {
+    assert.deepEqual((await auditRoute(page,{baseURL,route:'/tab',observationMs:100,repetitions:2})).findings,[]);
+    assert.equal(tabs,0);
+    assert.equal(await page.locator('a').getAttribute('target'),'_blank');
+  } finally { await page.close(); }
+});
+
 test('pressing links that open tabs does not stall the next control',async () => {
   const link = '<a target="_blank" style="display:inline-block;width:80px;height:44px" href="https://example.invalid/">Out</a>';
   pages.set('/tabs',wrap(link.repeat(8)));
