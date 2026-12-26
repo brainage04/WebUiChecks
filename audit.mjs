@@ -29,6 +29,36 @@ export function inspectPage(options) {
     while (['inline','contents'].includes(getComputedStyle(owner).display)) owner = owner.parentElement;
     return drawsEllipsis(getComputedStyle(owner)) ? owner : undefined;
   };
+  const startsLine = (atom, owner) => {
+    const range = document.createRange();
+    let before;
+    const visit = parent => {
+      for (const node of parent.childNodes) {
+        if (node === atom) return true;
+        if (node.nodeType === Node.TEXT_NODE) {
+          const start = getComputedStyle(parent).whiteSpace.startsWith('pre') ? node.data.lastIndexOf('\n') + 1 : 0;
+          if (start) before = undefined;
+          range.setStart(node,start);
+          range.setEnd(node,node.length);
+          if ([...range.getClientRects()].some(box => box.width)) before = node;
+        } else if (node.nodeType === Node.ELEMENT_NODE) {
+          const {display,position,float} = getComputedStyle(node);
+          if (display === 'none' || ['absolute','fixed'].includes(position) || float !== 'none') continue;
+          if (node.localName === 'br') before = undefined;
+          else if (display === 'contents' || display === 'inline' && node.hasChildNodes()) { if (visit(node)) return true; }
+          else if (!display.startsWith('inline')) before = undefined;
+          else if ([...node.getClientRects()].some(box => box.width)) before = node;
+        }
+      }
+      return false;
+    };
+    visit(owner);
+    if (!before) return true;
+    // https://drafts.csswg.org/css-text-3/#line-breaking: the nearest common ancestor says whether the line breaks between two boxes.
+    let shared = before.parentElement;
+    while (!shared.contains(atom)) shared = shared.parentElement;
+    return !['nowrap','pre'].includes(getComputedStyle(shared).whiteSpace);
+  };
   const tooltip = element => {
     const words = text => text.trim().replace(/\s+/g,' ');
     const described = element.closest('[aria-describedby]');
@@ -363,15 +393,19 @@ export function inspectPage(options) {
   }
   // Nothing of a line that ends in an ellipsis is drawn in the padding after it, also where the ellipsis is no excuse.
   function shownTextArea(node) {
-    let area = shownArea(node.parentElement), isOnLine = true;
+    let area = shownArea(node.parentElement), isOnLine = true, atom;
     for (let owner = node.parentElement; owner; owner = owner.parentElement) {
       const style = getComputedStyle(owner);
-      if (isOnLine && drawsEllipsis(style)) {
+      // The first box on a line is cut hard: https://drafts.csswg.org/css-overflow-3/#text-overflow
+      if (isOnLine && drawsEllipsis(style) && !(atom && startsLine(atom,owner))) {
         const box = clientBox(owner);
         area = common(area,{top:-Infinity,bottom:Infinity,left:box.left + parseFloat(style.paddingLeft),right:box.right - parseFloat(style.paddingRight)});
       }
       if (['absolute','fixed'].includes(style.position)) break;
-      if (style.display !== 'inline' && style.display !== 'contents') isOnLine = style.display.startsWith('inline-');
+      if (style.display !== 'inline' && style.display !== 'contents') {
+        isOnLine = style.display.startsWith('inline-');
+        atom = isOnLine ? owner : undefined;
+      }
     }
     return area;
   }

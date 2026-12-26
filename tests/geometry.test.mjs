@@ -93,6 +93,11 @@ const planted = {
     bad:'<button id="out" style="position:fixed;left:-12px">Menu</button>',good:'<button style="position:fixed;left:0">Menu</button>',
     finding:{check:'text',selector:'#out',message:/cut off by 12px at the left edge/},
   },
+  'a fixed button beyond the left edge of a page that reads leftwards':{
+    bad:'<script>document.documentElement.dir = "rtl"</script><button id="out" style="position:fixed;left:-12px">Menu</button>',
+    good:'<script>document.documentElement.dir = "rtl"</script><button style="position:fixed;left:0">Menu</button>',
+    finding:{check:'text',selector:'#out',message:/cut off by 12px at the left edge/},
+  },
   'a fixed button beyond the right edge':{
     bad:'<button id="out" style="position:fixed;right:-12px">Menu</button>',good:'<button style="position:fixed;right:0">Menu</button>',
     finding:{check:'text',selector:'#out',message:/cut off by 12px at the right edge/},
@@ -198,6 +203,16 @@ test('text cut in an inline block is reported once, and not over what stands bes
   for (const display of ['inline','block']) {
     const found = await inspect(page,beside(34).replace('">Underground water',`">See <span style="display:inline-block;width:200px"><span style="display:${display}">Underground water</span></span>`).replace('title="','title="See '));
     assert.deepEqual(found.map(({check}) => check),['text'],`${size}: ${JSON.stringify(found)}`);
+  }
+}));
+
+test('a box under an ellipsis is drawn into the padding only when it starts its line',() => everywhere(async (page,size) => {
+  const icon = '<i style="display:inline-block;width:16px;height:16px"><b style="display:block">i</b></i>';
+  const box = '<span style="display:inline-block;width:140px"><span id="word" style="display:block;margin-left:100px;width:40px">OK</span></span>';
+  const wraps = 'white-space:normal';
+  for (const [before,isDrawn,style = ''] of [['',true],[icon.replace('style="','style="position:absolute;'),true],[`${icon}<br>`,true],['See ',true,wraps],['See ',false],[`See ${icon.replace('style="','style="position:absolute;')}`,false],[icon,false],[`<b>${icon}</b>`,false]]) {
+    const found = await inspect(page,beside(34).replaceAll('height:24px','height:48px').replace('padding-right',`${style};padding-right`).replace('">Underground water',`">${before}${box}`));
+    assert.equal(found.some(({check,selector}) => check === 'overlap' && selector === '#word'),isDrawn,`${size} ${before} ${style}: ${JSON.stringify(found)}`);
   }
 }));
 
