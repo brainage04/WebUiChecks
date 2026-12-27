@@ -130,32 +130,43 @@ export function inspectPage(options) {
     }
     return boxes;
   };
+  const textLines = boxes => {
+    const lines = [];
+    for (const box of boxes.toSorted((a,b) => a.top-b.top)) {
+      if (!lines.some(line => box.top < line.bottom && box.bottom > line.top)) lines.push(box);
+    }
+    return lines;
+  };
   for (const element of document.body.querySelectorAll('*')) {
     if (!visible(element) || ignored(element)) continue;
     if (element.offsetWidth <= options.visuallyHiddenSize && element.offsetHeight <= options.visuallyHiddenSize) continue;
     const style = getComputedStyle(element);
     const overflowX = element.scrollWidth > element.clientWidth + options.tolerance && element.clientWidth && !['auto', 'scroll'].includes(style.overflowX);
     const overflowY = element.scrollHeight > element.clientHeight + options.tolerance && element.clientHeight && ['hidden', 'clip'].includes(style.overflowY);
+    let boxes, lines, clamped = false;
     if (overflowX || overflowY) {
       const {left,top,right,bottom} = clientBox(element);
-      const boxes = textRects(element);
+      boxes = textRects(element);
       if (overflowX) {
         const box = boxes.find(box => (box.left < left - options.tolerance || box.right > right + options.tolerance) && !(ellipsisOf(box.node) === element && tooltip(element)));
         if (box) add('text', element, `Text overflows horizontally and needs ${element.scrollWidth}px in ${element.clientWidth}px: ${place(box)} leaves ${place({left,top,right,bottom})}. Widen or wrap it, or cut it with an ellipsis and give the whole text in a title`, exact(element));
       }
-      if (overflowY && !(style.webkitLineClamp !== 'none' && tooltip(element))) {
+      const limit = Number(style.webkitLineClamp);
+      if (overflowY && limit && style.webkitBoxOrient === 'vertical' && ['flow-root','inline-block'].includes(style.display)) {
+        lines = textLines(boxes);
+        clamped = lines.length > limit && lines[0].top >= top - options.tolerance &&
+          lines[limit-1].bottom <= bottom + options.tolerance && lines[limit].top >= bottom - options.tolerance;
+      }
+      if (overflowY && !(clamped && tooltip(element))) {
         const box = boxes.find(box => box.top < top - options.tolerance || box.bottom > bottom + options.tolerance);
         if (box) add('text', element, `Text is cut off vertically and needs ${element.scrollHeight}px in ${element.clientHeight}px: ${place(box)} leaves ${place({left,top,right,bottom})}`, exact(element));
       }
     }
     if (['BUTTON', 'P', 'LABEL', 'H1', 'H2', 'H3'].includes(element.tagName) && element.textContent.trim()) {
-      const boxes = textRects(element);
-      const lines = [];
-      for (const box of boxes.toSorted((a,b) => a.top-b.top)) {
-        if (!lines.some(line => box.top < line.bottom && box.bottom > line.top)) lines.push(box);
-      }
+      boxes ??= textRects(element);
+      lines ??= textLines(boxes);
       if (element.tagName === 'BUTTON' && lines.length > 1) add('text', element, 'Button text wraps');
-      if (lines.length > 1 && !(style.webkitLineClamp !== 'none' && overflowY)) {
+      if (lines.length > 1 && !clamped) {
         const nodes = [];
         let text = '';
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -376,6 +387,16 @@ export function inspectPage(options) {
   }
   return findings;
 
+  function clippingParent(element, {position} = getComputedStyle(element)) {
+    return position === 'absolute' || position === 'fixed' ? element.offsetParent : element.parentElement;
+  }
+  function visibleContents(element) {
+    const style = getComputedStyle(element);
+    if (style.display !== 'contents' || style.visibility !== 'visible') return false;
+    let parent = element.parentElement;
+    while (parent && getComputedStyle(parent).display === 'contents') parent = parent.parentElement;
+    return parent?.checkVisibility({opacityProperty:true});
+  }
   // What an element's own box and its ancestors' leave to see of its content.
   function shownArea(element) {
     const area = {left:-Infinity,top:-Infinity,right:Infinity,bottom:Infinity};
@@ -386,8 +407,7 @@ export function inspectPage(options) {
         if (style.overflowX !== 'visible') { area.left = Math.max(area.left,box.left); area.right = Math.min(area.right,box.right); }
         if (style.overflowY !== 'visible') { area.top = Math.max(area.top,box.top); area.bottom = Math.min(area.bottom,box.bottom); }
       }
-      if (style.position === 'fixed') break;
-      current = style.position === 'absolute' ? current.offsetParent : current.parentElement;
+      current = clippingParent(current,style);
     }
     return area;
   }
@@ -425,7 +445,7 @@ export function inspectPage(options) {
     const range = document.createRange();
     let widest = {excess:options.tolerance}, widestIgnored = false;
     for (const element of document.body.querySelectorAll('*')) {
-      if (!visible(element)) continue;
+      if (!visible(element) && !visibleContents(element)) continue;
       const own = rect(element);
       const words = [], texts = [];
       for (const node of element.childNodes) {
@@ -436,7 +456,7 @@ export function inspectPage(options) {
       }
       const isControl = element.matches(controlSelector);
       if (!page && !isControl && !words.length) continue;
-      const whole = common(own,shownArea(element.parentElement));
+      const whole = common(own,shownArea(clippingParent(element)));
       let holder = element;
       while (holder && getComputedStyle(holder).position !== 'fixed') holder = holder.parentElement;
       const scrolled = holder ? 0 : scrollX;
@@ -461,7 +481,7 @@ export function inspectPage(options) {
 
   function checkOverlaps() {
     const fieldSelector = 'input,select,textarea';
-    const shown = element => element.checkVisibility({opacityProperty:true,visibilityProperty:true}) && !ignored(element) && !readAloudOnly(element);
+    const shown = (element, text = false) => (element.checkVisibility({opacityProperty:true,visibilityProperty:true}) || text && visibleContents(element)) && !ignored(element) && !readAloudOnly(element);
     const hasGround = style => style.backgroundColor !== 'rgba(0, 0, 0, 0)' || style.backgroundImage !== 'none' || style.backdropFilter !== 'none';
     const isPainted = (element, style) => element.matches('img,video,canvas,svg') || hasGround(style) || style.boxShadow !== 'none' || ['Top','Right','Bottom','Left'].some(side => parseFloat(style[`border${side}Width`]));
     // The boxes of inline content are as high as its font, also where its lines stand closer together.
@@ -475,7 +495,7 @@ export function inspectPage(options) {
       const boxes = [...element.getClientRects()];
       // Padding without a ground only makes a link easier to hit.
       const frame = !isPainted(element,style) ? 0 : ['paddingTop','paddingBottom','borderTopWidth','borderBottomWidth'].reduce((sum,side) => sum + parseFloat(style[side]),0);
-      return pieces(element,style.display === 'inline' ? boxes.map(box => onLine(box,style,frame)) : boxes,shownArea(element.parentElement));
+      return pieces(element,style.display === 'inline' ? boxes.map(box => onLine(box,style,frame)) : boxes,shownArea(clippingParent(element,style)));
     };
     const reported = new Map();
     const report = (a, b, overlap, [left, right]) => {
@@ -517,7 +537,7 @@ export function inspectPage(options) {
     const range = document.createRange();
     while (walker.nextNode()) {
       const node = walker.currentNode, element = node.parentElement;
-      if (!node.data.trim() || element.closest('svg,select,textarea') || !shown(element)) continue;
+      if (!node.data.trim() || element.closest('svg,select,textarea') || !shown(element,true)) continue;
       range.setStart(node,node.data.search(/\S/));
       range.setEnd(node,node.data.trimEnd().length);
       const style = getComputedStyle(element);
