@@ -28,6 +28,8 @@ export function pairSheet(candidates) {
 
 export const defaultMatrix = Object.freeze([
   {width:1280,height:900,zoom:1,deviceScaleFactor:1},
+  {width:1280,height:800,zoom:1,deviceScaleFactor:1},
+  {width:1600,height:900,zoom:1,deviceScaleFactor:1},
   {width:1280,height:900,zoom:2,deviceScaleFactor:1},
   {width:1280,height:900,zoom:4,deviceScaleFactor:1},
   {width:390,height:844,zoom:1,deviceScaleFactor:1,touch:true},

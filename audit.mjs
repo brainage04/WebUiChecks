@@ -16,11 +16,67 @@ export const defaults = Object.freeze({
 export function inspectPage(options) {
   const findings = [];
   const excerptLength = 60;
-  const add = (check, element, message) => {
+  const controlSelector = 'a[href],button,input:not([type="hidden"]),select,textarea,summary,[role="button"],[role="link"],[role="checkbox"],[role="switch"],[role="tab"],[role="option"],[role="menuitem"]';
+  const add = (check, element, message, selector = label(element)) => {
     const text = (element.innerText ?? '').trim().replace(/\s+/g,' ').slice(0,excerptLength);
-    findings.push({check, selector: label(element), message, ...(text && {text})});
+    findings.push({check, selector, message, ...(text && {text})});
   };
   const label = element => element.id ? `#${element.id}` : `${element.tagName.toLowerCase()}${element.className && typeof element.className === 'string' ? `.${element.className.trim().split(/\s+/).join('.')}` : ''}`;
+  // The box that cuts a text of its own lines with an ellipsis: https://drafts.csswg.org/css-overflow-3/#text-overflow
+  const drawsEllipsis = ({display,textOverflow,overflowX}) => textOverflow === 'ellipsis' && overflowX !== 'visible' && !/flex|grid/.test(display);
+  const ellipsisOf = node => {
+    let owner = node.parentElement;
+    while (['inline','contents'].includes(getComputedStyle(owner).display)) owner = owner.parentElement;
+    return drawsEllipsis(getComputedStyle(owner)) ? owner : undefined;
+  };
+  const startsLine = (atom, owner) => {
+    const range = document.createRange();
+    let before;
+    const visit = parent => {
+      for (const node of parent.childNodes) {
+        if (node === atom) return true;
+        if (node.nodeType === Node.TEXT_NODE) {
+          const start = getComputedStyle(parent).whiteSpace.startsWith('pre') ? node.data.lastIndexOf('\n') + 1 : 0;
+          if (start) before = undefined;
+          range.setStart(node,start);
+          range.setEnd(node,node.length);
+          if ([...range.getClientRects()].some(box => box.width)) before = node;
+        } else if (node.nodeType === Node.ELEMENT_NODE) {
+          const {display,position,float} = getComputedStyle(node);
+          if (display === 'none' || ['absolute','fixed'].includes(position) || float !== 'none') continue;
+          if (node.localName === 'br') before = undefined;
+          else if (display === 'contents' || display === 'inline' && node.hasChildNodes()) { if (visit(node)) return true; }
+          else if (!display.startsWith('inline')) before = undefined;
+          else if ([...node.getClientRects()].some(box => box.width)) before = node;
+        }
+      }
+      return false;
+    };
+    visit(owner);
+    if (!before) return true;
+    // https://drafts.csswg.org/css-text-3/#line-breaking: the nearest common ancestor says whether the line breaks between two boxes.
+    let shared = before.parentElement;
+    while (!shared.contains(atom)) shared = shared.parentElement;
+    return !['nowrap','pre'].includes(getComputedStyle(shared).whiteSpace);
+  };
+  const tooltip = element => {
+    const words = text => text.trim().replace(/\s+/g,' ');
+    const described = element.closest('[aria-describedby]');
+    const tips = [element.closest('[title]')?.title,...(described?.getAttribute('aria-describedby').split(/\s+/) ?? []).map(id => document.getElementById(id)?.closest('[role="tooltip"]')?.textContent)];
+    return tips.some(tip => tip && words(tip).includes(words(element.textContent)));
+  };
+  // A selector that matches this element alone, for a finding on one of many like elements.
+  const exact = element => {
+    const steps = [];
+    for (let current = element; current !== document.documentElement; current = current.parentElement) {
+      const named = current.id ? `#${CSS.escape(current.id)}` : [current.localName,...current.classList].map(part => CSS.escape(part)).join('.');
+      if (document.querySelectorAll(named).length === 1) return [named,...steps].join(' > ');
+      steps.unshift(`${current.localName}:nth-child(${[...current.parentElement.children].indexOf(current)+1})`);
+    }
+    return ['html',...steps].join(' > ');
+  };
+  const px = value => String(Math.round(value * 10) / 10);
+  const place = box => `${px(box.left)},${px(box.top)} to ${px(box.right)},${px(box.bottom)}`;
   const visible = element => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden';
   const ignored = element => element.closest('[data-ui-check-ignore]');
   const rect = element => element.getBoundingClientRect();
@@ -48,7 +104,7 @@ export function inspectPage(options) {
       const range = document.createRange();
       if (!forIcon) {
         range.selectNodeContents(node);
-        boxes.push(...[...range.getClientRects()].filter(box => box.width && box.height));
+        boxes.push(...[...range.getClientRects()].filter(box => box.width && box.height).map(box => Object.assign(box,{node})));
         continue;
       }
       range.setStart(node,node.textContent.search(/\S/));
@@ -74,26 +130,45 @@ export function inspectPage(options) {
     }
     return boxes;
   };
+  const textLines = boxes => {
+    const lines = [];
+    for (const box of boxes.toSorted((a,b) => a.top-b.top)) {
+      if (!lines.some(line => box.top < line.bottom && box.bottom > line.top)) lines.push(box);
+    }
+    return lines;
+  };
   for (const element of document.body.querySelectorAll('*')) {
     if (!visible(element) || ignored(element)) continue;
     if (element.offsetWidth <= options.visuallyHiddenSize && element.offsetHeight <= options.visuallyHiddenSize) continue;
     const style = getComputedStyle(element);
     const overflowX = element.scrollWidth > element.clientWidth + options.tolerance && element.clientWidth && !['auto', 'scroll'].includes(style.overflowX);
     const overflowY = element.scrollHeight > element.clientHeight + options.tolerance && element.clientHeight && ['hidden', 'clip'].includes(style.overflowY);
+    let boxes, lines, clamped = false;
     if (overflowX || overflowY) {
       const {left,top,right,bottom} = clientBox(element);
-      const boxes = textRects(element);
-      if (overflowX && boxes.some(box => box.left < left - options.tolerance || box.right > right + options.tolerance)) add('text', element, 'Content overflows or is horizontally clipped');
-      if (overflowY && boxes.some(box => box.top < top - options.tolerance || box.bottom > bottom + options.tolerance)) add('text', element, 'Content is vertically clipped');
+      boxes = textRects(element);
+      if (overflowX) {
+        const box = boxes.find(box => (box.left < left - options.tolerance || box.right > right + options.tolerance) && !(ellipsisOf(box.node) === element && tooltip(element)));
+        if (box) add('text', element, `Text overflows horizontally and needs ${element.scrollWidth}px in ${element.clientWidth}px: ${place(box)} leaves ${place({left,top,right,bottom})}. Widen or wrap it, or cut it with an ellipsis and give the whole text in a title`, exact(element));
+      }
+      const limit = Number(style.webkitLineClamp);
+      if (overflowY && limit && style.webkitBoxOrient === 'vertical' && ['flow-root','inline-block'].includes(style.display)) {
+        lines = textLines(boxes);
+        const scale = (bottom - top) / element.clientHeight;
+        const contentBottom = bottom - parseFloat(style.paddingBottom) * scale;
+        clamped = lines.length > limit && lines[0].top >= top - options.tolerance &&
+          lines[limit-1].bottom <= contentBottom + options.tolerance && lines[limit].top >= contentBottom - options.tolerance;
+      }
+      if (overflowY && !(clamped && tooltip(element))) {
+        const box = boxes.find(box => box.top < top - options.tolerance || box.bottom > bottom + options.tolerance);
+        if (box) add('text', element, `Text is cut off vertically and needs ${element.scrollHeight}px in ${element.clientHeight}px: ${place(box)} leaves ${place({left,top,right,bottom})}`, exact(element));
+      }
     }
     if (['BUTTON', 'P', 'LABEL', 'H1', 'H2', 'H3'].includes(element.tagName) && element.textContent.trim()) {
-      const boxes = textRects(element);
-      const lines = [];
-      for (const box of boxes.toSorted((a,b) => a.top-b.top)) {
-        if (!lines.some(line => box.top < line.bottom && box.bottom > line.top)) lines.push(box);
-      }
+      boxes ??= textRects(element);
+      lines ??= textLines(boxes);
       if (element.tagName === 'BUTTON' && lines.length > 1) add('text', element, 'Button text wraps');
-      if (lines.length > 1) {
+      if (lines.length > 1 && !clamped) {
         const nodes = [];
         let text = '';
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -144,13 +219,15 @@ export function inspectPage(options) {
       }
     }
   }
-  if (document.documentElement.scrollWidth > innerWidth + options.tolerance) add('text', document.documentElement, 'Page overflows viewport');
+  checkPageWidth();
+  checkOverlaps();
   for (const table of document.querySelectorAll('table,[role="table"]')) {
     if (!visible(table) || ignored(table)) continue;
     const tableSelector = 'table,[role="table"]';
     const rowSelector = 'tr,[role="row"]';
     const rows = [...table.querySelectorAll(rowSelector)].filter(row => row.closest(tableSelector) === table);
     const columns = new Map();
+    const placed = new Map();
     const occupied = [];
     // The cells of a row that wraps lie on a grid, which gives them their width.
     const wrapped = new Set();
@@ -173,19 +250,32 @@ export function inspectPage(options) {
           for (let index = 0; index < columnSpan; index++) slots.add(column + index);
           occupied[rowIndex + offset] = slots;
         }
-        if (columnSpan === 1 && visible(cell) && isInLine(cell) && !ignored(cell) && !readAloudOnly(cell) && cell.textContent.trim()) {
-          const list = columns.get(column) ?? [];
-          list.push(cell);
-          columns.set(column, list);
+        if (columnSpan === 1 && visible(cell) && isInLine(cell) && !ignored(cell) && !readAloudOnly(cell)) {
+          for (const group of cell.textContent.trim() ? [placed,columns] : [placed]) {
+            const list = group.get(column) ?? [];
+            list.push(cell);
+            group.set(column, list);
+          }
         }
         column += columnSpan;
       }
     });
-    for (const cells of columns.values()) {
-      const alignment = cell => {
-        const style = getComputedStyle(cell);
-        return style.textAlign === 'start' ? (style.direction === 'rtl' ? 'right' : 'left') : style.textAlign === 'end' ? (style.direction === 'rtl' ? 'left' : 'right') : style.textAlign;
+    const alignment = cell => {
+      const style = getComputedStyle(cell);
+      return style.textAlign === 'start' ? (style.direction === 'rtl' ? 'right' : 'left') : style.textAlign === 'end' ? (style.direction === 'rtl' ? 'left' : 'right') : style.textAlign;
+    };
+    for (const cells of placed.values()) {
+      const header = cells.find(cell => cell.matches('th,[role="columnheader"]'));
+      if (!header) continue;
+      const edge = alignment(header), from = rect(header);
+      const offset = cell => {
+        const to = rect(cell);
+        return edge === 'right' ? to.right - from.right : edge === 'center' ? (to.left + to.right - from.left - from.right) / 2 : to.left - from.left;
       };
+      const off = cells.find(cell => Math.abs(offset(cell)) > options.tolerance);
+      if (off) add('alignment', off, `Cell is off its column by ${px(Math.abs(offset(off)))}px: ${place(rect(off))} under the header ${exact(header)} at ${place(from)}. Give the header and the rows the same columns`, exact(off));
+    }
+    for (const cells of columns.values()) {
       const alignments = new Set(cells.map(alignment));
       if (alignments.size > 1) add('alignment', cells[0], 'Column has mixed text alignment');
       const dataCells = cells.filter(cell => !cell.matches('th,[role="columnheader"]'));
@@ -202,8 +292,13 @@ export function inspectPage(options) {
         return {cell, boxes, left, right, used: right - left};
       }).filter(content => content.boxes.length);
       for (const aligned of ['left','right','center']) {
-        const edges = contents.filter(content => alignment(content.cell) === aligned).map(content => aligned === 'left' ? content.left : aligned === 'right' ? content.right : (content.left + content.right) / 2);
-        if (edges.length > 1 && Math.max(...edges) - Math.min(...edges) > options.tolerance) add('alignment', cells[0], 'Column rendered text does not share its alignment edge');
+        const edges = contents.filter(content => alignment(content.cell) === aligned)
+          .map(({cell,boxes,left,right}) => ({cell,box:{left,right,top:Math.min(...boxes.map(box => box.top)),bottom:Math.max(...boxes.map(box => box.bottom))},at:aligned === 'left' ? left : aligned === 'right' ? right : (left + right) / 2}))
+          .toSorted((a,b) => a.at - b.at);
+        if (edges.length < 2 || edges.at(-1).at - edges[0].at <= options.tolerance) continue;
+        const [first,last] = [edges[0],edges.at(-1)], median = edges[Math.floor(edges.length / 2)].at;
+        const [off,peer] = median - first.at > last.at - median ? [first,last] : [last,first];
+        add('alignment', off.cell, `Column text does not share its ${aligned} edge: ${exact(off.cell)} at ${place(off.box)} is ${px(last.at - first.at)}px from ${exact(peer.cell)} at ${place(peer.box)}`, exact(off.cell));
       }
       const necessaryWidth = Math.max(0, ...cells.map(cell => {
         const boxes = textRects(cell);
@@ -293,6 +388,202 @@ export function inspectPage(options) {
     }
   }
   return findings;
+
+  function clippingParent(element, {position} = getComputedStyle(element)) {
+    return position === 'absolute' || position === 'fixed' ? element.offsetParent : element.parentElement;
+  }
+  function visibleContents(element) {
+    const style = getComputedStyle(element);
+    if (style.display !== 'contents' || style.visibility !== 'visible') return false;
+    let parent = element.parentElement;
+    while (parent && getComputedStyle(parent).display === 'contents') parent = parent.parentElement;
+    return parent?.checkVisibility({opacityProperty:true});
+  }
+  // What an element's own box and its ancestors' leave to see of its content.
+  function shownArea(element) {
+    const area = {left:-Infinity,top:-Infinity,right:Infinity,bottom:Infinity};
+    for (let current = element; current && current !== document.body && current !== document.documentElement;) {
+      const style = getComputedStyle(current);
+      if (style.display !== 'inline' && style.display !== 'contents') {
+        const box = clientBox(current);
+        if (style.overflowX !== 'visible') { area.left = Math.max(area.left,box.left); area.right = Math.min(area.right,box.right); }
+        if (style.overflowY !== 'visible') { area.top = Math.max(area.top,box.top); area.bottom = Math.min(area.bottom,box.bottom); }
+      }
+      current = clippingParent(current,style);
+    }
+    return area;
+  }
+  // Nothing of a line that ends in an ellipsis is drawn in the padding after it, also where the ellipsis is no excuse.
+  function shownTextArea(node) {
+    let area = shownArea(node.parentElement), isOnLine = true, atom;
+    for (let owner = node.parentElement; owner; owner = owner.parentElement) {
+      const style = getComputedStyle(owner);
+      // The first box on a line is cut hard: https://drafts.csswg.org/css-overflow-3/#text-overflow
+      if (isOnLine && drawsEllipsis(style) && !(atom && startsLine(atom,owner))) {
+        const box = clientBox(owner);
+        area = common(area,{top:-Infinity,bottom:Infinity,left:box.left + parseFloat(style.paddingLeft),right:box.right - parseFloat(style.paddingRight)});
+      }
+      if (['absolute','fixed'].includes(style.position)) break;
+      if (style.display !== 'inline' && style.display !== 'contents') {
+        isOnLine = style.display.startsWith('inline-');
+        atom = isOnLine ? owner : undefined;
+      }
+    }
+    return area;
+  }
+  function common(a, b) {
+    return {left:Math.max(a.left,b.left),top:Math.max(a.top,b.top),right:Math.min(a.right,b.right),bottom:Math.min(a.bottom,b.bottom)};
+  }
+  function isLarge(box) {
+    return box.right - box.left > options.tolerance && box.bottom - box.top > options.tolerance;
+  }
+
+  function checkPageWidth() {
+    const root = document.documentElement;
+    const bodyScrolls = [root,document.body].every(element => getComputedStyle(element).overflowX !== 'visible');
+    // A phone's innerWidth grows with a page that is too wide.
+    const page = [root,...(bodyScrolls ? [document.body] : [])].find(element => element.scrollWidth > element.clientWidth + options.tolerance);
+    const isRtl = getComputedStyle(root).direction === 'rtl';
+    const range = document.createRange();
+    let widest = {excess:options.tolerance}, widestIgnored = false;
+    for (const element of document.body.querySelectorAll('*')) {
+      if (!visible(element) && !visibleContents(element)) continue;
+      const own = rect(element);
+      const words = [], texts = [];
+      for (const node of element.childNodes) {
+        if (node.nodeType !== Node.TEXT_NODE || !node.data.trim()) continue;
+        range.selectNodeContents(node);
+        words.push(range.getBoundingClientRect());
+        texts.push(common(words.at(-1),shownTextArea(node)));
+      }
+      const isControl = element.matches(controlSelector);
+      if (!page && !isControl && !words.length) continue;
+      const whole = common(own,shownArea(clippingParent(element)));
+      let holder = element;
+      while (holder && getComputedStyle(holder).position !== 'fixed') holder = holder.parentElement;
+      const scrolled = holder ? 0 : scrollX;
+      const cuts = (isControl ? [whole,...texts] : texts).filter(isLarge).flatMap(box => {
+        const left = -box.left - scrolled, right = box.right + scrolled - root.clientWidth, width = box.right - box.left;
+        return [{edge:'left',by:left,reachable:isRtl && !holder},{edge:'right',by:right,reachable:!isRtl && !holder}].filter(({by,reachable}) => !reachable && by > options.tolerance && by < width - options.tolerance);
+      }).toSorted((a,b) => b.by - a.by);
+      if (cuts.length && !ignored(element) && !readAloudOnly(element)) add('text', element, `${exact(element)} at ${place(own)} is cut off by ${px(cuts[0].by)}px at the ${cuts[0].edge} edge of the window, where the page cannot scroll`, exact(element));
+      if (!page || holder) continue;
+      for (const [box,shown] of [[own,whole],...words.map((box,index) => [box,texts[index]])]) {
+        const excess = isRtl ? -shown.left - scrollX : shown.right + scrollX - page.clientWidth;
+        if (excess <= widest.excess) continue;
+        if (ignored(element)) widestIgnored = true;
+        else widest = {excess,element,box};
+      }
+    }
+    if (!page) return;
+    const size = `Page is ${page.scrollWidth}px wide in a ${page.clientWidth}px window`;
+    if (!widest.element && !widestIgnored) add('text', page, size);
+    else if (widest.element) add('text', widest.element, `${size}: ${exact(widest.element)} at ${place(widest.box)} is the widest. Let it shrink or wrap, or let its own box scroll`, exact(widest.element));
+  }
+
+  function checkOverlaps() {
+    const fieldSelector = 'input,select,textarea';
+    const shown = (element, text = false) => (element.checkVisibility({opacityProperty:true,visibilityProperty:true}) || text && visibleContents(element)) && !ignored(element) && !readAloudOnly(element);
+    const hasGround = style => style.backgroundColor !== 'rgba(0, 0, 0, 0)' || style.backgroundImage !== 'none' || style.backdropFilter !== 'none';
+    const isPainted = (element, style) => element.matches('img,video,canvas,svg') || hasGround(style) || style.boxShadow !== 'none' || ['Top','Right','Bottom','Left'].some(side => parseFloat(style[`border${side}Width`]));
+    // The boxes of inline content are as high as its font, also where its lines stand closer together.
+    const onLine = (box, style, padding = 0) => {
+      const line = parseFloat(style.lineHeight) + padding;
+      const cut = Math.max(0,(box.bottom - box.top - line) / 2 || 0);
+      return {left:box.left,right:box.right,top:box.top + cut,bottom:box.bottom - cut};
+    };
+    const pieces = (node, boxes, area) => boxes.map(box => common(box,area)).filter(box => isLarge(box) && box.right + scrollX > 0 && box.bottom + scrollY > 0).map(box => ({node,box}));
+    const elementPieces = (element, style) => {
+      const boxes = [...element.getClientRects()];
+      // Padding without a ground only makes a link easier to hit.
+      const frame = !isPainted(element,style) ? 0 : ['paddingTop','paddingBottom','borderTopWidth','borderBottomWidth'].reduce((sum,side) => sum + parseFloat(style[side]),0);
+      return pieces(element,style.display === 'inline' ? boxes.map(box => onLine(box,style,frame)) : boxes,shownArea(clippingParent(element,style)));
+    };
+    const reported = new Map();
+    const report = (a, b, overlap, [left, right]) => {
+      if (b.node.compareDocumentPosition(a.node) & Node.DOCUMENT_POSITION_FOLLOWING) return report(b,a,overlap,[right,left]);
+      if (reported.get(left)?.has(right) || reported.get(right)?.has(left)) return;
+      reported.set(left,(reported.get(left) ?? new Set()).add(right));
+      const owner = ({node}) => node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+      add('overlap', owner(a), `${exact(owner(a))} overlaps ${exact(owner(b))} by ${px(overlap.right - overlap.left)} × ${px(overlap.bottom - overlap.top)}px: ${place(a.box)} and ${place(b.box)}. Move them apart, or mark an intended overlap with data-ui-overlap`, exact(owner(a)));
+    };
+    // Calls back for every two pieces that share more than the tolerance.
+    const sweep = (items, visit) => {
+      let open = [];
+      for (const item of items.toSorted((a,b) => a.box.top - b.box.top)) {
+        open = open.filter(other => other.box.bottom - item.box.top > options.tolerance);
+        for (const other of open) {
+          const overlap = common(item.box,other.box);
+          if (item.node !== other.node && isLarge(overlap)) visit(other,item,overlap);
+        }
+        open.push(item);
+      }
+    };
+
+    const siblings = parent => [...parent.children].flatMap(child => getComputedStyle(child).display === 'contents' ? siblings(child) : [child]);
+    for (const parent of [document.body,...document.body.querySelectorAll('*')]) {
+      if (parent.childElementCount < 2 || parent.closest('svg')) continue;
+      const boxes = siblings(parent).flatMap(element => {
+        const style = getComputedStyle(element);
+        const inFlow = ['static','relative'].includes(style.position) && style.float === 'none' && !element.matches('col,colgroup');
+        return inFlow && !element.hasAttribute('data-ui-overlap') && shown(element) && isPainted(element,style) ? elementPieces(element,style) : [];
+      });
+      const isPlaced = ({node}) => { const {gridRowStart,gridColumnStart} = getComputedStyle(node); return gridRowStart !== 'auto' && gridColumnStart !== 'auto'; };
+      const isGrid = getComputedStyle(parent).display.endsWith('grid');
+      sweep(boxes,(a,b,overlap) => { if (!isGrid || !isPlaced(a) || !isPlaced(b)) report(a,b,overlap,[a.node,b.node]); });
+    }
+
+    const items = [...document.body.querySelectorAll(controlSelector)]
+      .filter(control => !control.closest('svg') && shown(control)).flatMap(control => elementPieces(control,getComputedStyle(control)));
+    const walker = document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (walker.nextNode()) {
+      const node = walker.currentNode, element = node.parentElement;
+      if (!node.data.trim() || element.closest('svg,select,textarea') || !shown(element,true)) continue;
+      range.setStart(node,node.data.search(/\S/));
+      range.setEnd(node,node.data.trimEnd().length);
+      const style = getComputedStyle(element);
+      items.push(...pieces(node,[...range.getClientRects()].map(box => onLine(box,style)),shownTextArea(node)));
+    }
+    // How the side of an overlap below the shared ancestor is laid out.
+    const layerOf = (node, ancestor) => {
+      const layer = {position:'static',covers:false,declared:false,branch:node};
+      for (let current = node; current !== ancestor; current = current.parentNode) {
+        layer.branch = current;
+        if (current.nodeType === Node.TEXT_NODE) continue;
+        const style = getComputedStyle(current);
+        layer.declared ||= current.hasAttribute('data-ui-overlap');
+        // A control's own ground does not make it a menu or a note that lies over the page.
+        if (current !== node) layer.covers ||= hasGround(style);
+        for (const position of ['sticky','fixed','absolute']) if (style.position === position && layer.position !== 'sticky' && layer.position !== 'fixed') layer.position = position;
+      }
+      return layer;
+    };
+    sweep(items,(a,b,overlap) => {
+      if (a.node.contains(b.node) || b.node.contains(a.node)) return;
+      let ancestor = a.node.parentNode;
+      while (!ancestor.contains(b.node)) ancestor = ancestor.parentNode;
+      const layers = [layerOf(a.node,ancestor),layerOf(b.node,ancestor)];
+      const [first,second] = layers;
+      if (layers.some(layer => layer.declared || layer.position === 'sticky' || layer.position !== 'static' && layer.covers)) return;
+      if ((first.position === 'fixed') !== (second.position === 'fixed')) return;
+      const pairs = [[a,b,second],[b,a,first]];
+      for (const [own,other,layer] of pairs) {
+        if (own.node.nodeType !== Node.ELEMENT_NODE) continue;
+        if ([...own.node.labels ?? []].some(label => label.contains(other.node))) return;
+        const box = own.box, inner = other.box;
+        // An empty link over a whole card makes all of its words a target.
+        if (other.node.nodeType === Node.TEXT_NODE && own.node.matches('a,[role="link"]') && !own.node.innerText.trim() && box.left <= inner.left && box.top <= inner.top && box.right >= inner.right && box.bottom >= inner.bottom) return;
+        // A unit or a button may stand in the padding of a field.
+        if (own.node.matches(fieldSelector) && layer.position === 'absolute') {
+          const style = getComputedStyle(own.node), whole = rect(own.node);
+          const content = {left:whole.left + parseFloat(style.paddingLeft),right:whole.right - parseFloat(style.paddingRight),top:whole.top,bottom:whole.bottom};
+          if (!isLarge(common(content,inner))) return;
+        }
+      }
+      report(a,b,overlap,[first.branch,second.branch]);
+    });
+  }
 }
 
 export function startObservation({selector, options, reportBinding, expectedChanges = []}) {
