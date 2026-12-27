@@ -48,6 +48,7 @@ test('only a clamp that cuts lines excuses clipping and an orphan',() => everywh
     assert.ok(found.some(item => /orphan/.test(item.message)),`${size} ${style}`);
   }
   assert.deepEqual(await inspect(page,note),[],size);
+  assert.deepEqual(await inspect(page,note.replace('margin:0','padding-bottom:8px')),[],size);
 }));
 
 for (const position of ['fixed','absolute']) test(`${position} icons escape only unrelated overflow boxes`,() => everywhere(async (page,size) => {
