@@ -40,7 +40,45 @@ const cover = tag => `<div style="position:relative;width:200px"><p id="under" s
 const beside = gap => `<div title="Underground water" style="${cut};position:relative;width:160px;padding-right:70px">Underground water${['first','second'].map((id,index) => `<button id="${id}" aria-label="${id}" style="position:absolute;top:0;right:${index*gap}px;width:32px;height:24px"></button>`).join('')}</div>`;
 const pinned = right => `<div id="note" title="Underground water" style="${cut};position:fixed;top:0;right:${right}px;width:160px;padding-right:70px">Underground water</div>`;
 
+test('only a clamp that cuts lines excuses clipping and an orphan',() => everywhere(async (page,size) => {
+  const note = clamped('title="Underground water runs deep"');
+  for (const style of ['display:block;height:48px','height:48px;-webkit-line-clamp:3','height:24px']) {
+    const found = await inspect(page,note.replace('clamp:2',`clamp:2;${style}`));
+    assert.ok(found.some(item => /vertically/.test(item.message)),`${size} ${style}`);
+    assert.ok(found.some(item => /orphan/.test(item.message)),`${size} ${style}`);
+  }
+  assert.deepEqual(await inspect(page,note),[],size);
+}));
+
+for (const position of ['fixed','absolute']) test(`${position} icons escape only unrelated overflow boxes`,() => everywhere(async (page,size) => {
+  const icons = container => `<div style="overflow:hidden;height:32px;${container}">${['first','second'].map(id => `<button id="${id}" aria-label="${id}" style="position:${position};top:80px;left:-12px;width:32px;height:32px"></button>`).join('')}</div>`;
+  const found = await inspect(page,icons(''));
+  assert.ok(found.some(item => item.selector === '#first' && /cut off by 12px/.test(item.message)),size);
+  assert.ok(found.some(item => item.check === 'overlap' && /#second/.test(item.message)),size);
+  assert.deepEqual(await inspect(page,icons(position === 'fixed' ? 'transform:translateZ(0)' : 'position:relative')),[],size);
+}));
+
+test('only a referenced tooltip with the complete label excuses an ellipsis',() => everywhere(async (page,size) => {
+  const label = `<div id="note" style="${cut}" aria-describedby="tip">Underground water</div>`;
+  const tip = '<span hidden id="tip" role="tooltip">Underground water</span>';
+  for (const bad of ['',tip.replace(' water',''),tip.replace('role="tooltip"','')]) {
+    const found = await inspect(page,label + bad);
+    assert.ok(found.some(item => item.selector === '#note' && /horizontally/.test(item.message)),size);
+  }
+  assert.deepEqual(await inspect(page,label + tip),[],size);
+}));
+
 const planted = {
+  'words in a boxless wrapper under a button':{
+    bad:cover('button').replace('margin:0','display:contents'),
+    good:cover('button').replace('margin:0','display:contents;visibility:hidden'),
+    finding:{check:'overlap',selector:'#under',message:/#cover by /},
+  },
+  'words in a boxless wrapper beyond the left edge':{
+    bad:'<div style="margin-left:-20px"><span id="out" style="display:contents">Words</span></div>',
+    good:'<div><span style="display:contents">Words</span></div>',
+    finding:{check:'text',selector:'#out',message:/cut off by 12px/},
+  },
   'buttons on each other':{
     bad:buttons(-24),good:buttons(8),
     finding:{check:'overlap',selector:'#save',message:/#cancel by 24 × 30px: 8,8 to 108,38 and 84,8 to 184,38/},
