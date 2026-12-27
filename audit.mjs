@@ -154,8 +154,10 @@ export function inspectPage(options) {
       const limit = Number(style.webkitLineClamp);
       if (overflowY && limit && style.webkitBoxOrient === 'vertical' && ['flow-root','inline-block'].includes(style.display)) {
         lines = textLines(boxes);
+        const scale = (bottom - top) / element.clientHeight;
+        const contentBottom = bottom - parseFloat(style.paddingBottom) * scale;
         clamped = lines.length > limit && lines[0].top >= top - options.tolerance &&
-          lines[limit-1].bottom <= bottom + options.tolerance && lines[limit].top >= bottom - options.tolerance;
+          lines[limit-1].bottom <= contentBottom + options.tolerance && lines[limit].top >= contentBottom - options.tolerance;
       }
       if (overflowY && !(clamped && tooltip(element))) {
         const box = boxes.find(box => box.top < top - options.tolerance || box.bottom > bottom + options.tolerance);
